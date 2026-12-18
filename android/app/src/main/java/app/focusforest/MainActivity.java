@@ -3,8 +3,10 @@ package app.focusforest;
 import android.Manifest;
 import android.app.Activity;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageInstaller;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -26,7 +28,10 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 
@@ -121,6 +126,52 @@ public class MainActivity extends Activity {
   }
   static String type(String p) { return p.endsWith(".html") ? "text/html" : p.endsWith(".js") ? "text/javascript" : p.endsWith(".css") ? "text/css" : p.endsWith(".woff") ? "font/woff" : p.endsWith(".png") ? "image/png" : p.endsWith(".webmanifest") ? "application/manifest+json" : "text/plain"; }
 
+  /* ---- updates from this project's GitHub releases ---- */
+  static final String INSTALL = "app.focusforest.INSTALL", FROM = "https://github.com/subhanshu08dec-dev/focus-forest/releases/download/";
+  volatile boolean loading;
+  void tell(String what, String detail) { runOnUiThread(() -> { if (web != null) web.evaluateJavascript("window.__update&&window.__update(" + org.json.JSONObject.quote(what) + "," + org.json.JSONObject.quote(detail) + ")", null); }); }
+  void fetchUpdate(String address) {
+    PackageInstaller pi = getPackageManager().getPackageInstaller();
+    int id = -1;
+    try {
+      HttpURLConnection c = null;
+      URL url = new URL(address);
+      for (int hop = 0; hop < 6; hop++) { // GitHub forwards downloads to its file server
+        if (!"https".equals(url.getProtocol())) throw new IOException("address");
+        c = (HttpURLConnection) url.openConnection();
+        c.setInstanceFollowRedirects(false); c.setConnectTimeout(15000); c.setReadTimeout(30000); c.setRequestProperty("User-Agent", "FocusForest");
+        int code = c.getResponseCode();
+        if (code < 300 || code > 399) break;
+        url = new URL(url, c.getHeaderField("Location")); c.disconnect();
+      }
+      if (c.getResponseCode() != 200) throw new IOException("status " + c.getResponseCode());
+      long size = c.getContentLengthLong(), done = 0;
+      PackageInstaller.SessionParams p = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+      p.setAppPackageName(getPackageName()); // only an update of this app, with the same signing key, can pass
+      id = pi.createSession(p);
+      try (PackageInstaller.Session s = pi.openSession(id)) {
+        try (InputStream in = c.getInputStream(); OutputStream out = s.openWrite("app", 0, size)) {
+          byte[] b = new byte[65536]; int last = -1;
+          for (int n; (n = in.read(b)) > 0; ) { out.write(b, 0, n); done += n; int pct = size > 0 ? (int) (done * 100 / size) : 0; if (pct != last) { last = pct; tell("pct", String.valueOf(pct)); } }
+          if (size > 0 && done != size) throw new IOException("incomplete");
+          s.fsync(out);
+        }
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+        s.commit(PendingIntent.getActivity(this, id, new Intent(this, MainActivity.class).setAction(INSTALL), flags).getIntentSender());
+      }
+      tell("ready", "");
+    } catch (IOException | RuntimeException e) { if (id >= 0) try { pi.abandonSession(id); } catch (RuntimeException x) { /* already gone */ } tell("error", "The download failed. Check your connection and try again."); }
+    finally { loading = false; }
+  }
+  @Override protected void onNewIntent(Intent in) {
+    super.onNewIntent(in);
+    if (!INSTALL.equals(in.getAction())) return;
+    int status = in.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+    if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) { Intent ask = in.getParcelableExtra(Intent.EXTRA_INTENT); if (ask != null) startActivity(ask); }
+    else if (status == PackageInstaller.STATUS_FAILURE_ABORTED) tell("error", "The update was cancelled.");
+    else if (status != PackageInstaller.STATUS_SUCCESS) tell("error", "Android could not install the update.");
+  }
+
   /** Called from the web app as window.Shell. Only bundled pages are ever loaded, so no other site can reach it. */
   class Shell {
     @JavascriptInterface public void alarm(String id, double at, String title, String text) { Alarms.set(MainActivity.this, id, (long) at, title, text); }
@@ -143,6 +194,11 @@ public class MainActivity extends Activity {
         try { startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, name), SAVE); } catch (ActivityNotFoundException e) { pending = null; }
       });
     }
+    @JavascriptInterface public String version() { return BuildConfig.VERSION_CODE + "|" + BuildConfig.VERSION_NAME; }
+    @JavascriptInterface public boolean canInstall() { return getPackageManager().canRequestPackageInstalls(); }
+    @JavascriptInterface public void allowInstall() { runOnUiThread(() -> startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())))); }
+    @JavascriptInterface public void update(String url) { if (loading || !url.startsWith(FROM)) return; loading = true; new Thread(() -> fetchUpdate(url)).start(); }
+    @JavascriptInterface public void bars(boolean dark) { runOnUiThread(() -> { View v = getWindow().getDecorView(); int f = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR; v.setSystemUiVisibility(dark ? v.getSystemUiVisibility() | f : v.getSystemUiVisibility() & ~f); }); }
     @JavascriptInterface public void buzz(double ms) { getSystemService(Vibrator.class).vibrate(VibrationEffect.createOneShot(Math.max(1, Math.min(200, (long) ms)), VibrationEffect.DEFAULT_AMPLITUDE)); }
   }
   boolean notify_() { return getSystemService(NotificationManager.class).areNotificationsEnabled(); }

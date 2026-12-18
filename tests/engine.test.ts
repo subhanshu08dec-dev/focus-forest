@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as E from '../src/core/engine';
 import { plan, reached, STEPS } from '../src/world/journey';
 import { MODELS } from '../src/world/models';
+import { parse } from '../src/core/update';
 import { addDays, atTime, dayKey, dayStart } from '../src/core/time';
 
 const H = 3600, D0 = '2026-03-02';
@@ -86,4 +87,5 @@ test('invaders come at the set time, get closer until midnight, and leave when t
   assert.equal(E.invasionLevel({ ...inv, now: inv.at - 1 }), 0); assert.equal(E.invasionLevel({ ...inv, success: true }), 0);
   assert.equal(E.invasionLevel({ ...inv, firstDay: true, joined: atTime(D0, '17:00') }), 0); assert.ok(E.invasionLevel({ ...inv, firstDay: true, joined: atTime(D0, '08:00') }) > 0);
 });
+test('release tags give the version code', () => { const a = [{ name: 'focus-forest.apk', browser_download_url: 'u' }]; assert.deepEqual(parse({ tag_name: 'v1.1.12', assets: a }), { code: 12, name: '1.1.12', url: 'u' }); assert.equal(parse({ tag_name: 'v1.1.12', assets: [] }), null); assert.equal(parse({ tag_name: 'x', assets: a }), null); });
 test('heatmap levels', () => { assert.deepEqual([[0, 0, false], [1, 0.1, false], [1, 0.5, false], [1, 0.9, false], [1, 1, true]].map(([total, completion, success]) => E.levelOf({ total, completion, success } as never)), [0, 1, 2, 3, 4]); });

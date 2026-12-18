@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { atRisk, Category, DayState, invasionLevel, Summary, toSessions, elapsed } from '../core/engine';
 import { addDays, atTime, dayKey, dayStart, fmtDay, fmtDur } from '../core/time';
 import { State, storageFailed, summaryOf, todoDone, update, useStore } from '../core/store';
+import { check, useUpdate } from '../core/update';
 import * as N from '../core/native';
 import { cloudConfig, Friend, sync } from '../core/cloud';
 import { World, WorldState } from '../world/scene';
@@ -44,6 +45,7 @@ const hours = d.hours;
     window.__back = () => { const top = dialogs[dialogs.length - 1]; if (top) { top(); return true; } if (visit) { setRoute(visit.back); setVisit(null); return true; } if (preview) { setPreview(null); return true; } if (route !== 'home') { go('home'); return true; } return false; };
   }, [route, visit, preview, go]);
 
+  useEffect(() => { const f = () => { if (!document.hidden) check(true); }; const h = setTimeout(f, 4000), i = setInterval(f, 6 * 3600e3); return () => { clearTimeout(h); clearInterval(i); }; }, []);
   /* ---- the land ---- */
   const cv = useRef<HTMLCanvasElement>(null), scene = useRef<World | null>(null), [flat, setFlat] = useState(false), [touched, setTouched] = useState<{ s: Step; k: number; isNew?: boolean } | null>(null);
   const own: WorldState = { seed: state.seed, hours, health: sum.health, menace: invasion, tier: Math.min(2, sum.missedRun) };
@@ -118,6 +120,7 @@ const hours = d.hours;
   const visitFriend = (f: Friend) => { const current = f.day === today; setVisit({ title: `${f.username}'s land`, sub: [`${landName(f.hours ?? 0)}, ${Math.round(f.hours ?? 0)}h`, condition(f.health!).toLowerCase(), f.completion !== null ? `${Math.round((current ? f.completion : 0) * 100)}% of today's target` : '', f.streak ? `${f.streak} day streak` : ''].filter(Boolean).join(', '), back: 'friends', scene: { seed: f.seed!, hours: f.hours ?? 0, health: f.health!, menace: 0, tier: 0 } }); };
 
   const hr = new Date(now).getHours() + new Date(now).getMinutes() / 60, dark = hr >= 18.5 || hr < 5.5;
+  useEffect(() => { window.Shell?.bars?.(!scenic && !dark); }, [scenic, dark]);
   return <div className={`app ${scenic ? 'scenic' : 'plain'} r-${visit ? 'visit' : preview ? 'preview' : route}${dark ? ' dark' : ''}${still ? ' still' : ''}${state.welcomed ? '' : ' new'}${flat ? ' flat' : ''}`}>
     <canvas ref={cv} {...pointer} role="img" aria-label={`Your land: ${landName(hours)}, ${condition(sum.health)}${invasion ? ', under invasion' : ''}`} />
     <div className="scrim" aria-hidden="true" />
@@ -139,8 +142,8 @@ function Next({ hours }: { hours: number }) {
   const { next, t } = stepAt(hours); return <div className="next"><p>{next ? <>Next: {next.name}<span>in {fmtDur(Math.max(60, (next.h - hours) * 3600))}</span></> : <>Everything has awakened<span>{Math.floor(hours)}h</span></>}</p><div className="bar"><i style={{ transform: `scaleX(${t})` }} /></div></div>;
 }
 function Home({ state, sum, invasion, now, go }: { state: State; sum: Summary; invasion: number; now: number; go: (r: Route) => void }) {
-  const d = sum.today, t = state.timer, target = d.targets.lecture + d.targets.practice, left = target * (1 - d.completion), open = state.todos.filter((x) => !x.deleted && !todoDone(x, d.day)), risk = atRisk(sum);
-  return <><header className="top"><div><h1>{landName(d.hours)}</h1><p>{fmtDur(d.hours * 3600)} grown{sum.health < 0.995 && `, ${Math.round(sum.health * 100)}% health`}</p></div><div className="acts"><button className="glass" aria-label={`To-do, ${open.length} open`} onClick={() => go('todo')}><Icon n="todo" />{open.length > 0 && <b>{open.length}</b>}</button><button className="glass" aria-label="Settings" onClick={() => go('settings')}><Icon n="settings" /></button></div></header>
+  const neu = useUpdate().state === 'available', d = sum.today, t = state.timer, target = d.targets.lecture + d.targets.practice, left = target * (1 - d.completion), open = state.todos.filter((x) => !x.deleted && !todoDone(x, d.day)), risk = atRisk(sum);
+  return <><header className="top"><div><h1>{landName(d.hours)}</h1><p>{fmtDur(d.hours * 3600)} grown{sum.health < 0.995 && `, ${Math.round(sum.health * 100)}% health`}</p></div><div className="acts"><button className="glass" aria-label={`To-do, ${open.length} open`} onClick={() => go('todo')}><Icon n="todo" />{open.length > 0 && <b>{open.length}</b>}</button><button className={`glass${neu ? ' dot' : ''}`} aria-label={neu ? 'Settings, update available' : 'Settings'} onClick={() => go('settings')}><Icon n="settings" /></button></div></header>
     <section className="home">
       {invasion > 0 ? <p className="alert"><b>{invasion < 0.4 ? 'The Hollow is here.' : invasion < 0.75 ? 'They are closing in.' : 'They are tearing it up.'}</b> Focus {fmtDur(left)} more to drive them out. {toMidnight(now)} until midnight{risk > 0.005 ? `, then up to ${Math.max(1, Math.round(risk * 100))}% is destroyed.` : '.'}</p>
         : d.success ? <p className="alert good"><b>Protected.</b> Both targets are done for today.</p>

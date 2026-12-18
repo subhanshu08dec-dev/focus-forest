@@ -10,7 +10,7 @@ A focus timer with two daily targets, Lecture (5 h) and Practice (3 h), and a pi
 2. Download `focus-forest.apk` from the newest release and open it.
 3. Allow installing from your browser when Android asks.
 
-Needs Android 8.0 or newer. Every push to `main` tests the app, builds a new APK and publishes it there. New versions install over old ones and keep your data.
+Needs Android 8.0 or newer. Every push to `main` tests the app, builds a new APK and publishes it there. New versions install over old ones and keep your data. The app also finds them itself: **Settings > Check for updates** downloads and installs the newest release. This works only while the repository is public, because the app has no GitHub login.
 
 ## Accounts and friends (optional)
 

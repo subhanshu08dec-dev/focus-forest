@@ -1,6 +1,6 @@
 /** Bridge to the Android shell. In a browser the same calls fall back to what the web allows. */
-interface Shell { alarm(id: string, at: number, title: string, text: string): void; cancel(id: string): void; running(base: number, title: string): void; idle(): void; canNotify(): boolean; askNotify(): void; save(name: string, text: string): void; buzz(ms: number): void }
-declare global { interface Window { Shell?: Shell; __back?: () => boolean } }
+interface Shell { alarm(id: string, at: number, title: string, text: string): void; cancel(id: string): void; running(base: number, title: string): void; idle(): void; canNotify(): boolean; askNotify(): void; save(name: string, text: string): void; buzz(ms: number): void; version?(): string; canInstall(): boolean; allowInstall(): void; update(url: string): void; bars?(dark: boolean): void }
+declare global { interface Window { Shell?: Shell; __back?: () => boolean; __update?: (what: string, detail: string) => void } }
 const sh = () => window.Shell;
 export const isApp = () => !!window.Shell;
 const timers = new Map<string, number>();

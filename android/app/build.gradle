@@ -3,6 +3,7 @@ def env = { k, d -> def v = System.getenv(k); v ? v : d }
 android {
   namespace 'app.focusforest'
   compileSdk 35
+  buildFeatures { buildConfig true }
   defaultConfig { applicationId 'app.focusforest'; minSdk 26; targetSdk 35; versionCode env('VERSION_CODE', '1') as int; versionName env('VERSION_NAME', '1.0') }
   signingConfigs {
     // Uses your own key when the KEYSTORE_* variables are set, otherwise the shared key in this repository (see README).

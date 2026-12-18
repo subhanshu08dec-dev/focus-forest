@@ -43,7 +43,7 @@ export const shV = HEAD + GROW + `uniform mat4 uVP;void main(){float w,g;vec3 n;
 export const shF = HEAD + `out vec4 o;void main(){o=vec4(1.);}`;
 export const landV = HEAD + `in vec3 aP,aN;in vec2 aU;uniform mat4 uVP;out vec3 vP,vN;out vec2 vU;void main(){vP=aP;vN=aN;vU=aU;gl_Position=uVP*vec4(aP,1.);}`;
 export const landF = HEAD + NOISE + LIT + `uniform sampler2D uTx;uniform float uH,uD,uWet;in vec3 vP,vN;in vec2 vU;out vec4 o;
-float hgt(vec2 p){vec4 a=texture(uTx,p*.145),b=texture(uTx,p*.53+.37);return a.r*.55+b.r*.3+b.g*.22;}
+float hgt(vec2 p){vec4 a=texture(uTx,p*.145),b=texture(uTx,p*.53+.37);return a.r*.58+b.r*.34+b.g*.1;}
 void main(){vec2 p=vP.xz;float e=.075,h=hgt(p);vec2 g=vec2(hgt(p+vec2(e,0.))-h,hgt(p+vec2(0.,e))-h)/e;vec4 t1=texture(uTx,p*.09),t2=texture(uTx,p*.31);
  float dry=exp(-uH*.03)*(1.-uWet*smoothstep(2.6,1.6,length(p-vec2(1.5,-2.6))));float ck=smoothstep(.1,.015,t2.b)*dry*smoothstep(.42,.6,t1.r+uD*.2);
  float green=smoothstep(0.,1.,(uH-vU.x)/(4.+vU.x*.2));green*=smoothstep(.02,.5,green+h*.5-.1);
@@ -69,6 +69,7 @@ void main(){vec4 A=texture(uA,vU),B=texture(uB,vU);float m=smoothstep(uTilt.x,uT
  vec3 bl=max(B.rgb-.62,0.)*.55+B.rgb*B.rgb*.1;c=c+bl*(1.-c);
  vec2 q=vec2(vU.x*uAsp.x,vU.y);vec2 s=vec2(-.35*uAsp.x-.12,1.28);vec2 d=q-s;float a=atan(d.y,d.x);float r=n(a*17.+uT*.06)*.55+n(a*41.-uT*.045)*.45;r=smoothstep(.42,.95,r);float f=smoothstep(1.75,.1,length(d));c+=uRayC*(r*.34*f+f*f*.2)*uRay*(1.-c*.6);
  float v=length((vU-vec2(.5,.56))*vec2(.92,.8));c*=1.-smoothstep(.36,.92,v)*(.4+uMen*.35);c=mix(c,c*vec3(.98,.84,1.02),uMen*.4);
+ if(uNight>0.){float k=dot(c,vec3(.3,.59,.11));vec3 moon=k*vec3(.4,.62,1.12);float keep=smoothstep(.55,.9,max(c.r,c.g));c=mix(c,moon,uNight*.68*(1.-keep));c*=mix(1.,mix(.84,1.,keep),uNight);c+=vec3(.0,.006,.022)*uNight;}
  float l=dot(c,vec3(.3,.59,.11));c=mix(vec3(l),c,1.12);c=mix(c,c*c*(3.-2.*c),.22);
  if(uWave>=0.){float w=length((vU-vec2(.5,.52))/vec2(1.,uAsp.x));float k=exp(-pow((w-uWave*1.5)*7.,2.))*(1.-uWave);c+=vec3(1.,.82,.42)*k*.75;}
  c+=(h(dot(gl_FragCoord.xy,vec2(.129,.782)))-.5)/255.;o=vec4(c,1.);}`;

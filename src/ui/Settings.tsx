@@ -4,6 +4,7 @@ import { targetsOn } from '../core/engine';
 import { dayKey, fmtDur } from '../core/time';
 import * as C from '../core/cloud';
 import { askNotify, canAsk, notifyAllowed, save } from '../core/native';
+import { check, install, installed, useUpdate } from '../core/update';
 import { Account } from './Friends';
 import { Seg, Switch, toast } from './bits';
 
@@ -13,12 +14,18 @@ export function TargetEditor({ state }: { state: State }) {
   const step = (k: 'lecture' | 'practice', d: number) => { const n = { ...t, [k]: Math.max(0, Math.min(16 * 3600, t[k] + d * 900)) }; if (n.lecture + n.practice < 900) return toast('Keep at least 15 minutes in one of the targets.'); if (n.lecture + n.practice > 24 * 3600) return toast('A day has only 24 hours.'); saveTargets(n); };
   return <div className="targets">{(['lecture', 'practice'] as const).map((k) => <div key={k}><span className={`k ${k}`}>{k === 'lecture' ? 'Lecture' : 'Practice'}</span><div className="stepper"><button aria-label={`Less ${k}`} onClick={() => step(k, -1)}>−</button><output aria-live="polite">{fmtDur(t[k])}</output><button aria-label={`More ${k}`} onClick={() => step(k, 1)}>+</button></div></div>)}<p className="soft">{fmtDur(t.lecture + t.practice)} a day. Changes apply from today. Past days keep the targets they had.</p></div>;
 }
+function Updates() {
+  const u = useUpdate(), v = installed(), go = u.state === 'available'; if (!v.code) return null;
+  const line = { idle: `Installed: ${v.name}`, checking: 'Asking GitHub', latest: `You have the latest version, ${v.name}.`, available: `Version ${u.release?.name} is ready. Your data stays.`, downloading: `Downloading, ${u.pct ?? 0}%`, installing: 'Confirm the update when Android asks.', hidden: 'The app cannot see releases while the GitHub repository is private.', failed: u.why ?? '' }[u.state];
+  return <><h2>App updates</h2><p className="soft" aria-live="polite">{line}</p>{go && u.why && <p className="note">{u.why}</p>}<button className={go ? 'cta wide' : 'ghost wide'} disabled={u.state === 'checking' || u.state === 'downloading'} onClick={() => (go || u.state === 'installing' ? install() : check())}>{go ? `Update to ${u.release!.name}` : u.state === 'installing' ? 'Try again' : 'Check for updates'}</button></>;
+}
 export function Settings({ state }: { state: State }) {
   const p = state.prefs, a = state.auth, [ok, setOk] = useState(notifyAllowed()), [url, setUrl] = useState(state.cloud?.url ?? ''), [key, setKey] = useState(state.cloud?.key ?? ''), [msg, setMsg] = useState(''), [name, setName] = useState(a?.username ?? ''), [del, setDel] = useState(false), [busy, setBusy] = useState(false), file = useRef<HTMLInputElement>(null);
   const ask = async () => { await askNotify(); setTimeout(() => setOk(notifyAllowed()), 600); };
   const prof = async (x: Parameters<typeof C.saveProfile>[0], done: string) => { setBusy(true); try { await C.saveProfile(x); toast(done); } catch (e) { toast(say(e)); } finally { setBusy(false); } };
   const connect = (e: React.FormEvent) => { e.preventDefault(); setMsg(''); try { const u = C.cleanUrl(url), k = key.trim(); if (!k) throw 0; if (/service_role/.test((() => { try { return atob(k.split('.')[1] ?? ''); } catch { return ''; } })()) || k.startsWith('sb_secret_')) return setMsg('That is the secret key. Use the public one, called anon or publishable.'); update((s) => ({ ...s, cloud: { url: u, key: k } })); toast('Project connected. Create an account next.'); } catch { setMsg('Enter the project URL and its public key.'); } };
   return <section className="page narrow"><h1>Settings</h1>
+    <Updates />
     <h2>Daily targets</h2><TargetEditor state={state} />
     <h2>Evening invasion</h2>
     <label className="row"><span><b>Starts at</b><small>If today is unfinished by then, the Hollow appears and comes closer until midnight.</small></span><input type="time" value={p.invasionTime} onChange={(e) => e.target.value && savePrefs({ invasionTime: e.target.value })} /></label>
