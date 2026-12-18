@@ -55,6 +55,8 @@ create table if not exists public.friendships (
   created_at timestamptz not null default now(),
   check (requester <> addressee)
 );
+create index if not exists friendships_requester on public.friendships (requester);
+create index if not exists friendships_addressee on public.friendships (addressee);
 create unique index if not exists friendships_pair on public.friendships (least(requester, addressee), greatest(requester, addressee));
 
 alter table public.forests add column if not exists hours real not null default 0; -- for projects set up before the 3D land
@@ -156,5 +158,5 @@ $$;
 create or replace function public.delete_account() returns void language sql security definer set search_path = '' as $$
   delete from auth.users where id = auth.uid();
 $$;
-revoke execute on function public.on_new_user(), public.send_friend_request(text), public.accept_friend_request(uuid), public.friends_list(), public.delete_account() from public, anon;
+revoke execute on function public.on_new_user(), public.send_friend_request(text), public.accept_friend_request(uuid), public.friends_list(), public.delete_account() from public, anon, authenticated;
 grant execute on function public.send_friend_request(text), public.accept_friend_request(uuid), public.friends_list(), public.delete_account() to authenticated;

@@ -3,7 +3,9 @@ import { build, context } from 'esbuild';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 if (existsSync('.env')) for (const l of readFileSync('.env', 'utf8').split('\n')) { const m = /^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/.exec(l); if (m && !(m[1] in process.env)) process.env[m[1]] = m[2].replace(/^["']|["']$/g, ''); }
-const url = process.env.SUPABASE_URL ?? '', key = process.env.SUPABASE_ANON_KEY ?? '', serve = process.argv.includes('--serve');
+// The project in supabase/config.json is used unless both variables are set. Its key is public by design; row level security guards the data.
+const cfg = JSON.parse(readFileSync('supabase/config.json', 'utf8')), own = process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY;
+const url = own ? process.env.SUPABASE_URL : cfg.url, key = own ? process.env.SUPABASE_ANON_KEY : cfg.publishableKey, serve = process.argv.includes('--serve');
 let role = ''; try { role = JSON.parse(Buffer.from(key.split('.')[1] ?? '', 'base64url').toString()).role; } catch { /* not a JWT */ }
 if (role === 'service_role' || key.startsWith('sb_secret_')) { console.error('SUPABASE_ANON_KEY holds a secret key. Use the anon or publishable key: it ends up inside the app.'); process.exit(1); }
 rmSync('dist', { recursive: true, force: true }); mkdirSync('dist'); cpSync('public', 'dist', { recursive: true }); cpSync('index.html', 'dist/index.html');

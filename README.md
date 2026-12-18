@@ -16,16 +16,9 @@ While a session is open and you leave the app, a small floating timer stays at t
 
 ## Accounts and friends (optional)
 
-The app works fully without an account. Backup across devices and friends need a free Supabase project:
+The app works fully without an account. Accounts, backup and friends use the Supabase project in `supabase/config.json`, with the tables from `supabase/schema.sql`. The key in that file is the publishable one and is meant to be public: every table is guarded by row level security.
 
-1. Create a project at supabase.com.
-2. Open the SQL editor, paste `supabase/schema.sql`, and run it.
-3. In **Authentication > Sign In / Providers > Email**, either turn off "Confirm email", or leave it on and confirm each new account from the emailed link.
-4. Connect the app, one of two ways:
-   - **For everyone who uses this APK:** in GitHub, **Settings > Secrets and variables > Actions > Variables**, add `SUPABASE_URL` and `SUPABASE_ANON_KEY`, then run the *Android APK* workflow again.
-   - **On one phone:** in the app, **Settings > Cloud project**, paste the project URL and public key.
-
-Friends must use the same project. Only ever use the public (anon or publishable) key.
+To use your own project instead, run `supabase/schema.sql` in its SQL editor and set the Actions variables `SUPABASE_URL` and `SUPABASE_ANON_KEY` (or the same names in `.env`). Never use the secret key. New accounts need a confirmed email unless you turn off "Confirm email" under Authentication > Sign In / Providers > Email.
 
 ## Rules
 

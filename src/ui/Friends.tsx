@@ -14,7 +14,7 @@ export function Account() {
     if (mode === 'up' && !/^[a-z0-9_]{3,20}$/i.test(f.username)) return setMsg('Choose a username with 3 to 20 letters, numbers or underscores.');
     if (mode === 'up' && f.password.length < 8) return setMsg('Use at least 8 characters for the password.');
     setBusy(true);
-    try { if (mode === 'in') { await C.signIn(f.email, f.password); toast('Signed in.'); } else if ((await C.signUp(f.email, f.password, f.username)) === 'confirm') { setMode('in'); setMsg('Account created. Open the link in your email, then sign in here.'); } else toast('Account created.'); }
+    try { if (mode === 'in') { await C.signIn(f.email, f.password); toast('Signed in.'); } else if ((await C.signUp(f.email, f.password, f.username)) === 'confirm') { setMode('in'); setMsg('Account created. Open the link in your email to confirm it. The page it opens may look broken, that is fine. Then sign in here.'); } else toast('Account created.'); }
     catch (x) { setMsg(say(x)); } finally { setBusy(false); }
   };
   return <form className="form" onSubmit={go}>

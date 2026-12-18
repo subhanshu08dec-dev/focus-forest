@@ -24,7 +24,7 @@ const friendly = (status: number, b: { msg?: string; message?: string; error_des
 async function http(path: string, o: { method?: string; body?: unknown; token?: string; prefer?: string } = {}) {
   const c = cloudConfig(); if (!c) throw new CloudError('Cloud is not set up.', 'no_cloud');
   let r: Response;
-  try { r = await fetch(c.url + path, { method: o.method ?? (o.body === undefined ? 'GET' : 'POST'), headers: { apikey: c.key, Authorization: `Bearer ${o.token ?? c.key}`, 'Content-Type': 'application/json', ...(o.prefer ? { Prefer: o.prefer } : {}) }, body: o.body === undefined ? undefined : JSON.stringify(o.body) }); }
+  try { r = await fetch(c.url + path, { method: o.method ?? (o.body === undefined ? 'GET' : 'POST'), headers: { apikey: c.key, ...(o.token || !c.key.startsWith('sb_') ? { Authorization: `Bearer ${o.token ?? c.key}` } : {}), 'Content-Type': 'application/json', ...(o.prefer ? { Prefer: o.prefer } : {}) }, body: o.body === undefined ? undefined : JSON.stringify(o.body) }); }
   catch { throw new CloudError('No connection. Your focus time is safe on this phone and will sync later.', 'offline'); }
   const text = await r.text(); let j = null; try { j = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
   if (!r.ok) throw new CloudError(friendly(r.status, j ?? {}), r.status === 401 ? 'auth' : j?.code ?? '');
