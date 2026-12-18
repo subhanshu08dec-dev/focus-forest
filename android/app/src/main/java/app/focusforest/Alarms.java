@@ -45,9 +45,12 @@ public class Alarms extends BroadcastReceiver {
   static Notification.Builder note(Context c, String channel) {
     return new Notification.Builder(c, channel).setSmallIcon(R.drawable.note).setColor(0xFF0F6E48).setContentIntent(open(c));
   }
-  static void running(Context c, long base, String title) {
-    channels(c);
-    c.getSystemService(NotificationManager.class).notify(RUN_ID, note(c, RUN).setContentTitle(title).setContentText("Your forest is growing").setOngoing(true).setOnlyAlertOnce(true).setUsesChronometer(true).setShowWhen(true).setWhen(base).build());
+  /** While a session is paused, its "time reached" reminders wait. */
+  static void freeze(Context c) {
+    for (String id : new String[] { "goal", "target" }) try { String raw = store(c).getString(id, null); if (raw == null) continue; JSONObject o = new JSONObject(raw); o.put("left", o.getLong("at") - System.currentTimeMillis()); cancel(c, id); FloatService.store(c).edit().putString("wait-" + id, o.toString()).apply(); } catch (org.json.JSONException e) { /* skip */ }
+  }
+  static void thaw(Context c) {
+    for (String id : new String[] { "goal", "target" }) try { String raw = FloatService.store(c).getString("wait-" + id, null); if (raw == null) continue; FloatService.store(c).edit().remove("wait-" + id).apply(); JSONObject o = new JSONObject(raw); if (o.getLong("left") > 0) set(c, id, System.currentTimeMillis() + o.getLong("left"), o.getString("title"), o.getString("text")); } catch (org.json.JSONException e) { /* skip */ }
   }
 
   @Override public void onReceive(Context c, Intent in) {

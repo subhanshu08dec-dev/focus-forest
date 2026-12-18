@@ -4,6 +4,7 @@ import { clamp, lerp, noise, rng, smooth } from './rand';
 import { FAUNA, grassHour, height, Item, plan, POND, RANGE, Step, STEPS, WATER } from './journey';
 import { Light, lightAt } from './light';
 import * as S from './shaders';
+import { keep, kept, Raw } from './cache';
 
 export interface WorldState { seed: number; hours: number; health: number; menace: number; tier: number; hour?: number }
 export interface View { x: number; z: number; dist: number; yaw: number; lift: number }
@@ -17,14 +18,16 @@ interface Prog { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null>
 interface Mesh { have?: number; all?: Float32Array; vao: WebGLVertexArrayObject; ib: WebGLBuffer; n: number; inst: number; cap: number; data: Float32Array; mode: number; kind: number }
 interface Foe { m: 'hog' | 'beetle' | 'crow' | 'golem'; a: number; end: number; seed: number; need: number; tier: number; flee: number; x: number; z: number; rot: number; s: number; shown: boolean }
 interface Bit { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; max: number; r: number; c: V3; add: boolean }
+/** Picture quality steps. A phone settles on the first one it can draw smoothly, and remembers it. */
+const LEVELS = [{ q: 2, aa: 4, sh: 2, d: 1 }, { q: 1.7, aa: 4, sh: 3, d: 0.9 }, { q: 1.45, aa: 4, sh: 3, d: 0.75 }, { q: 1.25, aa: 2, sh: 4, d: 0.6 }, { q: 1, aa: 2, sh: 5, d: 0.45 }, { q: 0.8, aa: 2, sh: 8, d: 0.3 }];
 const FOV = 0.52, ATTR = ['aP', 'aN', 'aC', 'aE', 'iA', 'iB', 'iC'], SM = 2048;
 
 export class World {
-  private g: WebGL2RenderingContext; private W = 1; private H = 1; private q = 1; private dens = 1; private slow = 0;
+  private g: WebGL2RenderingContext; private W = 1; private H = 1; private level = 0; private avg = 16; private settle = 0; private busy = 0; private glide = { x: 0, y: 0 }; private touch() { this.busy = performance.now(); this.kick(); }
   private P: Record<string, Prog> = {}; private meshes = new Map<string, Mesh>(); private items: Item[] = []; private byModel = new Map<string, Item[]>();
   private cur: WorldState; private goal: WorldState; private view: View = { x: 0, z: 0, dist: 21, yaw: 0.35, lift: 0 }; private to: View = { ...this.view };
   private chunks: { x: number; z: number; from: number; at: number[] }[] = []; private grass: Mesh[] = []; private land!: { vao: WebGLVertexArrayObject; n: number }; private lake!: { vao: WebGLVertexArrayObject; n: number };
-  private tx!: WebGLTexture; private sh!: { f: WebGLFramebuffer; t: WebGLTexture }; private rt: { w: number; h: number; ms: WebGLFramebuffer; a: WebGLFramebuffer; at: WebGLTexture; b: [WebGLFramebuffer, WebGLTexture][]; bw: number; bh: number; free: () => void } | null = null;
+  private tx!: WebGLTexture; private sh!: { f: WebGLFramebuffer; t: WebGLTexture }; private rt: { aa: number; w: number; h: number; ms: WebGLFramebuffer; a: WebGLFramebuffer; at: WebGLTexture; b: [WebGLFramebuffer, WebGLTexture][]; bw: number; bh: number; free: () => void } | null = null;
   private dots!: { vao: WebGLVertexArrayObject; b: WebGLBuffer; d: Float32Array }; private quad!: WebGLVertexArrayObject;
   private foes: Foe[] = []; private bits: Bit[] = []; private presence = 0; private wave = -1; private poke = [0, 0, 0, 0]; private t = 0; private frame = 0; private raf = 0; private last = 0; private running = false; private started = false; private need: string[] = [];
   private cam = { e: [0, 0, 0] as V3, r: [1, 0, 0] as V3, u: [0, 1, 0] as V3, f: [0, 0, 1] as V3, vp: new Float32Array(16) as M4 };
@@ -34,6 +37,7 @@ export class World {
   constructor(private cv: HTMLCanvasElement, s: WorldState) {
     const g = cv.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'high-performance' }); if (!g) throw new Error('webgl2'); this.g = g; this.cur = { ...s }; this.goal = { ...s };
     cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.stop(); }); cv.addEventListener('webglcontextrestored', () => { this.meshes.clear(); this.grass = []; this.rt = null; this.init(); this.replant(); this.fit(); this.start(); });
+    try { this.level = Math.max(0, Math.min(LEVELS.length - 1, Number(localStorage.getItem('focus-forest.gfx')) || 0)); } catch { /* start at the best */ }
     this.init(); this.replant();
     const r = rng(77), foe = (m: Foe['m'], need: number, tier: number, s0: number, end: number) => this.foes.push({ m, a: (this.foes.length * 0.618 % 1) * 2.5 - 1.25 + (r() - 0.5) * 0.2, end, seed: r() * 9, need, tier, flee: 0, x: 0, z: -9, rot: 0, s: s0, shown: false });
     for (let i = 0; i < 4; i++) foe('hog', i < 2 ? 0 : i * 0.16, 0, 0.82 + r() * 0.2, [0.9, 2.6, 3.8, 1.8][i]); for (let i = 0; i < 6; i++) foe('beetle', i < 2 ? 0 : i * 0.11, 0, 0.7 + r() * 0.3, [1.6, 0.4, 3.1, 2.2, 1, 3.6][i]); for (let i = 0; i < 3; i++) foe('crow', 0.12 + i * 0.16, 0, 1.15, 2); foe('golem', 0.5, 1, 1, 3); foe('golem', 0.82, 2, 0.85, 3.4);
@@ -56,8 +60,8 @@ export class World {
     g.enable(g.DEPTH_TEST); g.bindVertexArray(null);
   }
   private flat(v: Float32Array, i: Uint32Array, parts: [number, number][]) { const g = this.g, vao = g.createVertexArray()!, st = parts.reduce((a, b) => a + b[1], 0) * 4; g.bindVertexArray(vao); g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, v, g.STATIC_DRAW); let o = 0; for (const [loc, n] of parts) { g.enableVertexAttribArray(loc); g.vertexAttribPointer(loc, n, g.FLOAT, false, st, o); o += n * 4; } g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ELEMENT_ARRAY_BUFFER, i, g.STATIC_DRAW); g.bindVertexArray(null); return { vao, n: i.length }; }
-  private mesh(geo: Geo, cap: number, mode: number, kind = 0): Mesh {
-    const g = this.g, { v, i } = geo.data(), vao = g.createVertexArray()!; g.bindVertexArray(vao); g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, v, g.STATIC_DRAW); let o = 0; [3, 3, 3, 4].forEach((n, k) => { g.enableVertexAttribArray(k); g.vertexAttribPointer(k, n, g.FLOAT, false, VF * 4, o); o += n * 4; });
+  private mesh(geo: Geo | Raw, cap: number, mode: number, kind = 0): Mesh {
+    const g = this.g, { v, i } = geo instanceof Geo ? geo.data() : geo, vao = g.createVertexArray()!; g.bindVertexArray(vao); g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, v, g.STATIC_DRAW); let o = 0; [3, 3, 3, 4].forEach((n, k) => { g.enableVertexAttribArray(k); g.vertexAttribPointer(k, n, g.FLOAT, false, VF * 4, o); o += n * 4; });
     const ib = g.createBuffer()!; g.bindBuffer(g.ARRAY_BUFFER, ib); g.bufferData(g.ARRAY_BUFFER, cap * 48, g.DYNAMIC_DRAW); for (const k of [4, 5, 6]) { g.enableVertexAttribArray(k); g.vertexAttribPointer(k, 4, g.FLOAT, false, 48, (k - 4) * 16); g.vertexAttribDivisor(k, 1); }
     g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ELEMENT_ARRAY_BUFFER, i, g.STATIC_DRAW); g.bindVertexArray(null); return { vao, ib, n: i.length, inst: 0, cap, data: new Float32Array(cap * 12), mode, kind };
   }
@@ -67,7 +71,8 @@ export class World {
     for (const k of this.byModel.keys()) this.meshes.delete(k);
     const E = 24, n = 150, v = new Float32Array((n + 1) ** 2 * 8), ix = new Uint32Array(n * n * 6); let o = 0, q = 0; // denser in the middle
     const X = (i: number) => { const u = (i / n) * 2 - 1; return u * (0.62 + 0.38 * u * u) * E; };
-    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const x = X(i), z = X(j), e = 0.12, N = norm([height(x - e, z) - height(x + e, z), 2 * e, height(x, z - e) - height(x, z + e)]); v.set([x, height(x, z), z, ...N, Math.min(1600, grassHour(x, z, seed)), smooth(1 - (Math.hypot(x - POND[0], z - POND[1]) - POND[2] * 0.8) / 0.9)], o); o += 8; if (i < n && j < n) { const a = j * (n + 1) + i; ix.set([a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2], q); q += 6; } }
+    const hs = new Float32Array((n + 1) ** 2), at0 = (i: number, j: number) => hs[clamp(j, 0, n) * (n + 1) + clamp(i, 0, n)]; for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) hs[j * (n + 1) + i] = height(X(i), X(j));
+    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const x = X(i), z = X(j), i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1), j0 = Math.max(0, j - 1), j1 = Math.min(n, j + 1), N = norm([-(at0(i1, j) - at0(i0, j)) / (X(i1) - X(i0)), 1, -(at0(i, j1) - at0(i, j0)) / (X(j1) - X(j0))]); v.set([x, at0(i, j), z, ...N, Math.min(1600, grassHour(x, z, seed)), smooth(1 - (Math.hypot(x - POND[0], z - POND[1]) - POND[2] * 0.8) / 0.9)], o); o += 8; if (i < n && j < n) { const a = j * (n + 1) + i; ix.set([a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2], q); q += 6; } }
     this.land = this.flat(v, ix, [[0, 3], [1, 3], [2, 2]]);
     const wv: number[] = [], wi: number[] = [], m = 40; for (let j = 0; j <= m; j++) for (let i = 0; i <= m; i++) { const x = POND[0] + (i / m - 0.5) * 6, z = POND[1] + (j / m - 0.5) * 6; wv.push(x, 0, z, Math.hypot(x - POND[0], z - POND[1]) > 2.9 ? 9 : height(x, z)); if (i < m && j < m) { const a = j * (m + 1) + i; wi.push(a, a + m + 1, a + 1, a + 1, a + m + 1, a + m + 2); } } this.lake = this.flat(new Float32Array(wv), new Uint32Array(wi), [[0, 3], [2, 1]]);
     // grass, in tiles so that only what is in view is drawn
@@ -86,18 +91,18 @@ export class World {
     const v = this.view, key = [v.x * 2, v.z * 2, v.dist, v.yaw * 12, v.lift * 10].map(Math.round).join(); if (key === this.seen) return; this.seen = key; const M = this.cam.vp, ax = Math.max(1, this.H / this.W);
     for (const m of this.meshes.values()) { if (!m.all) continue; let n = 0; const A = m.all; for (let o = 0; o < m.have! * 12; o += 12) { const x = A[o], z = A[o + 2], w = M[3] * x + M[11] * z + M[15], pad = (1.4 + A[o + 3] * 2.1) * 3.9 / Math.max(2, w); if (w < 0.5 || Math.abs((M[0] * x + M[8] * z + M[12]) / w) > 1 + pad * ax || Math.abs((M[1] * x + M[9] * z + M[13]) / w) > 1 + pad * 1.2) continue; m.data.set(A.subarray(o, o + 12), n * 12); n++; } m.inst = n; if (n) this.upload(m); }
   }
-  private build(k: string) { const l = this.byModel.get(k), fly = ['bird', 'crow', 'fly0', 'fly1', 'fly2'].includes(k), beast = ['rabbit', 'deer', 'fox', 'duck', 'hog', 'beetle', 'golem'].includes(k); this.meshes.set(k, this.mesh(MODELS[k](), l ? l.length : 12, fly ? 3 : beast ? 2 : 1, k.startsWith('rock') || k === 'arch' || k === 'pebble' ? 1 : 0)); }
+  private build(k: string) { const l = this.byModel.get(k), fly = ['bird', 'crow', 'fly0', 'fly1', 'fly2'].includes(k), beast = ['rabbit', 'deer', 'fox', 'duck', 'hog', 'beetle', 'golem'].includes(k); let raw = kept.get(k); if (!raw) { raw = MODELS[k]().data(); kept.set(k, raw); keep(k, raw); } this.meshes.set(k, this.mesh(raw, l ? l.length : 12, fly ? 3 : beast ? 2 : 1, k.startsWith('rock') || k === 'arch' || k === 'pebble' ? 1 : 0)); }
 
   /* ---------- control ---------- */
   set(s: WorldState, instant = false) {
     const replant = s.seed !== this.goal.seed, jump = instant || replant || Math.abs(s.hours - this.goal.hours) > 30, heal = s.health - this.goal.health, changed = s.hours !== this.goal.hours || replant || (s.menace > 0) !== (this.goal.menace > 0);
     this.goal = { ...s }; if (jump) { this.cur.hours = s.hours; this.cur.health = s.health; } this.cur.seed = s.seed; this.cur.tier = s.tier; if (replant) this.replant(); else if (changed) this.plant(); if (!jump && heal > 0.015) this.burst(40); this.kick();
   }
-  camera(v: Partial<View>, instant = false) { Object.assign(this.to, v); if (instant) this.view = { ...this.to }; this.kick(); }
+  camera(v: Partial<View>, instant = false) { Object.assign(this.to, v); if (instant) this.view = { ...this.to }; this.touch(); }
   get at() { return this.to; }
-  pan(dx: number, dy: number) { const k = (2 * Math.tan(FOV / 2) * this.view.dist) / this.H, c = Math.cos(this.view.yaw), s = Math.sin(this.view.yaw), X = -dx * k, Z = (-dy * k) / Math.sin(this.pitch()); const x = this.to.x + X * c + Z * s, z = this.to.z - X * s + Z * c, l = Math.hypot(x, z), R = 11, f = l > R ? R / l : 1; this.to.x = x * f; this.to.z = z * f; this.view.x = lerp(this.view.x, this.to.x, 0.7); this.view.z = lerp(this.view.z, this.to.z, 0.7); this.kick(); }
-  zoom(f: number) { this.to.dist = clamp(this.to.dist * f, 7.5, 40); this.kick(); }
-  turn(a: number) { this.to.yaw += a; this.kick(); }
+  pan(dx: number, dy: number) { const k = (2 * Math.tan(FOV / 2) * this.view.dist) / this.H, c = Math.cos(this.view.yaw), s = Math.sin(this.view.yaw), X = -dx * k, Z = (-dy * k) / Math.sin(this.pitch()); const x = this.to.x + X * c + Z * s, z = this.to.z - X * s + Z * c, l = Math.hypot(x, z), R = 11, f = l > R ? R / l : 1; this.to.x = x * f; this.to.z = z * f; this.view.x = lerp(this.view.x, this.to.x, 0.7); this.view.z = lerp(this.view.z, this.to.z, 0.7); this.touch(); }
+  zoom(f: number) { this.to.dist = clamp(this.to.dist * f, 7.5, 40); this.touch(); }
+  turn(a: number) { this.to.yaw += a; this.touch(); }
   victory() { this.wave = 0; for (const f of this.foes) f.flee = 12; this.burst(80); this.kick(); }
   burst(n: number) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * this.view.dist * 0.24, x = this.view.x + Math.sin(a) * d, z = this.view.z + Math.cos(a) * d * 1.4; this.bits.push({ x, y: height(x, z) + 0.1, z, vx: 0, vy: 0.5 + Math.random() * 0.9, vz: 0, t: -Math.random() * 1.2, max: 1.6 + Math.random() * 1.5, r: 0.05 + Math.random() * 0.07, c: Math.random() < 0.6 ? [1, 0.82, 0.4] : [0.75, 1, 0.5], add: true }); } }
   private ground(px: number, py: number): [number, number] { const { e, r, u, f } = this.cam, t = Math.tan(FOV / 2), nx = ((px / this.W) * 2 - 1) * t * (this.W / this.H), ny = (1 - (py / this.H) * 2 - this.view.lift) * t, d: V3 = [0, 1, 2].map((k) => r[k] * nx + u[k] * ny - f[k]) as V3, k = e[1] / Math.max(0.05, -d[1]); return [e[0] + d[0] * k, e[2] + d[2] * k]; }
@@ -108,25 +113,29 @@ export class World {
     let best: Item | null = null, bd = 0.75; for (const i of this.items) if (i.step && i.at <= this.cur.hours) { const d = Math.hypot(i.x - x, i.z - z) - (/oak|pine|cherry|maple|elder|heart|birch/.test(i.m) ? 0.4 : 0); if (d < bd) { bd = d; best = i; } } this.kick(); let step = best?.step; if (!step && this.cur.hours >= 100 && Math.hypot(x - POND[0], z - POND[1]) < 1.7) step = 'pond'; return { scared, step: STEPS.find((s) => s.id === step) };
   }
   resize(w: number, h: number) { if (w < 2 || h < 2) return; this.W = w; this.H = h; this.fit(); this.kick(); }
-  private fit() { const d = Math.min(window.devicePixelRatio || 1, 2) * this.q * (this.W * this.H > 9e5 ? 0.8 : 1), w = Math.max(2, Math.round(this.W * d)), h = Math.max(2, Math.round(this.H * d)); if (this.cv.width === w && this.cv.height === h && this.rt) return; this.cv.width = w; this.cv.height = h; this.targets(w, h); }
+  private fit() { const d = Math.min(window.devicePixelRatio || 1, LEVELS[this.level].q) * (this.W * this.H > 9e5 ? 0.8 : 1), w = Math.max(2, Math.round(this.W * d)), h = Math.max(2, Math.round(this.H * d)); if (this.cv.width === w && this.cv.height === h && this.rt && this.rt.aa === LEVELS[this.level].aa) return; this.cv.width = w; this.cv.height = h; this.targets(w, h); }
   private targets(w: number, h: number) {
     const g = this.g; this.rt?.free(); const junk: (() => void)[] = [], tex = (W: number, H: number): [WebGLFramebuffer, WebGLTexture] => { const t = g.createTexture()!; g.bindTexture(g.TEXTURE_2D, t); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, W, H, 0, g.RGBA, g.UNSIGNED_BYTE, null); for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v); const f = g.createFramebuffer()!; g.bindFramebuffer(g.FRAMEBUFFER, f); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, t, 0); junk.push(() => { g.deleteTexture(t); g.deleteFramebuffer(f); }); return [f, t]; };
-    const ms = g.createFramebuffer()!; g.bindFramebuffer(g.FRAMEBUFFER, ms); const n = Math.min(4, g.getParameter(g.MAX_SAMPLES)); for (const [fmt, at] of [[g.RGBA8, g.COLOR_ATTACHMENT0], [g.DEPTH_COMPONENT24, g.DEPTH_ATTACHMENT]]) { const b = g.createRenderbuffer()!; g.bindRenderbuffer(g.RENDERBUFFER, b); g.renderbufferStorageMultisample(g.RENDERBUFFER, n, fmt, w, h); g.framebufferRenderbuffer(g.FRAMEBUFFER, at, g.RENDERBUFFER, b); junk.push(() => g.deleteRenderbuffer(b)); } junk.push(() => g.deleteFramebuffer(ms));
-    const [a, at] = tex(w, h), bw = Math.max(2, w >> 2), bh = Math.max(2, h >> 2); this.rt = { w, h, ms, a, at, b: [tex(bw, bh), tex(bw, bh)], bw, bh, free: () => junk.forEach((f) => f()) };
+    const ms = g.createFramebuffer()!; g.bindFramebuffer(g.FRAMEBUFFER, ms); const n = Math.min(LEVELS[this.level].aa, g.getParameter(g.MAX_SAMPLES)); for (const [fmt, at] of [[g.RGBA8, g.COLOR_ATTACHMENT0], [g.DEPTH_COMPONENT24, g.DEPTH_ATTACHMENT]]) { const b = g.createRenderbuffer()!; g.bindRenderbuffer(g.RENDERBUFFER, b); g.renderbufferStorageMultisample(g.RENDERBUFFER, n, fmt, w, h); g.framebufferRenderbuffer(g.FRAMEBUFFER, at, g.RENDERBUFFER, b); junk.push(() => g.deleteRenderbuffer(b)); } junk.push(() => g.deleteFramebuffer(ms));
+    const [a, at] = tex(w, h), bw = Math.max(2, w >> 2), bh = Math.max(2, h >> 2); this.rt = { aa: LEVELS[this.level].aa, w, h, ms, a, at, b: [tex(bw, bh), tex(bw, bh)], bw, bh, free: () => junk.forEach((f) => f()) };
   }
   start() { if (this.running) return; this.running = true; this.last = 0; this.kick(); }
   stop() { this.running = false; cancelAnimationFrame(this.raf); this.raf = 0; }
+  fling(x: number, y: number) { this.glide = { x, y }; this.touch(); }
   private kick() { if (this.running && !this.raf) this.raf = requestAnimationFrame(this.loop); }
   private loop = (ms: number) => {
-    this.raf = 0; if (!this.running) return; if (this.last && ms - this.last < (this.calm ? 60 : 30)) { this.raf = requestAnimationFrame(this.loop); return; }
+    this.raf = 0; if (!this.running) return; if (this.last && ms - this.last < (this.calm || ms - this.busy > 20000 ? 30 : ms - this.busy < 2000 ? 5 : 10)) { this.raf = requestAnimationFrame(this.loop); return; }
     const gap = this.last ? ms - this.last : 33, dt = Math.min(0.1, gap / 1000); this.last = ms; this.step(dt);
-    if (this.started && !this.need.length && !this.calm) { this.slow = gap > 52 ? this.slow + 1 : Math.max(0, this.slow - 0.5); if (this.slow > 24) { this.slow = 0; if (this.q > 0.55) { this.q *= 0.82; this.fit(); } else this.dens = Math.max(0.35, this.dens * 0.75); } } // on slower phones: lower resolution first, then thinner grass
+    if (this.started && !this.need.length && !this.calm && ms - this.busy < 2500 && ms - this.settle > 1200) { // aim for 60 frames a second: step down only when frames are late again and again
+      this.avg += (Math.min(gap, 100) - this.avg) * 0.06; if (this.avg > 20.5 && this.level < LEVELS.length - 1) { this.level++; this.avg = 16; this.settle = ms; try { localStorage.setItem('focus-forest.gfx', String(this.level)); } catch { /* not kept */ } this.fit(); }
+    } else this.avg = 16;
     if (!(this.reduced && this.still())) this.raf = requestAnimationFrame(this.loop); else this.last = 0;
   };
-  private still() { const a = this.cur, b = this.goal, v = this.view, w = this.to; return this.started && !this.need.length && !this.bits.length && this.wave < 0 && this.poke[3] < 0.01 && Math.abs(a.hours - b.hours) < 0.001 && Math.abs(a.health - b.health) < 0.001 && Math.abs(this.presence - (b.menace > 0 ? 1 : 0)) < 0.01 && Math.abs(v.x - w.x) + Math.abs(v.z - w.z) + Math.abs(v.dist - w.dist) + Math.abs(v.yaw - w.yaw) + Math.abs(v.lift - w.lift) < 0.004; }
+  private still() { const a = this.cur, b = this.goal, v = this.view, w = this.to; return this.started && !this.need.length && !this.bits.length && !this.glide.x && !this.glide.y && this.wave < 0 && this.poke[3] < 0.01 && Math.abs(a.hours - b.hours) < 0.001 && Math.abs(a.health - b.health) < 0.001 && Math.abs(this.presence - (b.menace > 0 ? 1 : 0)) < 0.01 && Math.abs(v.x - w.x) + Math.abs(v.z - w.z) + Math.abs(v.dist - w.dist) + Math.abs(v.yaw - w.yaw) + Math.abs(v.lift - w.lift) < 0.004; }
   step(dt: number) {
     if (!this.rt) return; const c = this.cur, q = this.goal, e = (k: number) => 1 - Math.exp(-dt * (this.reduced ? 12 : k)), near = (a: number, b: number, k: number) => (Math.abs(a - b) < 0.0006 ? b : lerp(a, b, e(k))); if (!this.reduced) this.t += dt;
-    c.hours = near(c.hours, q.hours, 0.9); c.health = near(c.health, q.health, 0.8); c.menace = near(c.menace, q.menace, 0.8); this.presence = near(this.presence, q.menace > 0 ? 1 : 0, q.menace > 0 ? 0.6 : 0.9); for (const k of ['x', 'z', 'dist', 'yaw', 'lift'] as const) this.view[k] = near(this.view[k], this.to[k], 5);
+    c.hours = near(c.hours, q.hours, 0.9); c.health = near(c.health, q.health, 0.8); c.menace = near(c.menace, q.menace, 0.8); this.presence = near(this.presence, q.menace > 0 ? 1 : 0, q.menace > 0 ? 0.6 : 0.9); for (const k of ['x', 'z', 'dist', 'yaw', 'lift'] as const) this.view[k] = near(this.view[k], this.to[k], 9);
+    const G = this.glide; if (G.x || G.y) { const k = dt * 1000; this.pan(G.x * k, G.y * k); const f = Math.exp(-dt * 4.2); G.x *= f; G.y *= f; if (Math.hypot(G.x, G.y) < 0.02) this.glide = { x: 0, y: 0 }; }
     this.poke[2] += dt; this.poke[3] *= Math.exp(-dt * 2.2); if (this.wave >= 0 && (this.wave += dt / 2.4) > 1) this.wave = -1; for (const f of this.foes) f.flee = Math.max(0, f.flee - dt);
     const t0 = performance.now(); let built = false; while (this.need.length && performance.now() - t0 < (this.started ? 4 : 60)) { this.build(this.need.shift()!); built = true; } if (built) this.plant();
     if (!this.started) { if (this.need.length) return; this.started = true; this.draw(0); this.onReady?.(); return; } this.draw(dt);
@@ -174,14 +183,14 @@ export class World {
     const g = this.g, R = this.rt!, v = this.view, now = new Date(), hour = this.goal.hour ?? now.getHours() + now.getMinutes() / 60, men = this.presence * (0.45 + 0.55 * this.cur.menace), L = lightAt(hour, men), pit = this.pitch(); this.frame++;
     const f: V3 = [v.x, height(v.x, v.z) * 0.5 + 0.35, v.z], e: V3 = [f[0] + Math.sin(v.yaw) * Math.cos(pit) * v.dist, f[1] + Math.sin(pit) * v.dist, f[2] + Math.cos(v.yaw) * Math.cos(pit) * v.dist], [V, r, u, z] = look(e, f, [0, 1, 0]); this.cam = { e, r, u, f: z, vp: mul(persp(FOV, this.W / this.H, 1, 90, v.lift), V) };
     this.cull(); this.actors(dt, L);
-    if (this.frame % 2 || dt === 0) { // sun's view
+    if (this.frame % LEVELS[this.level].sh === 0 || dt === 0 || this.frame < 3) { // sun's view
       const q = clamp(v.dist * 0.58, 8, 19), cx = v.x, cz = v.z - v.dist * 0.05, [SV] = look([cx + L.dir[0] * 30, L.dir[1] * 30, cz + L.dir[2] * 30], [cx, 0, cz], [0, 1, 0]), tx = (q * 2) / SM; SV[12] = Math.round(SV[12] / tx) * tx; SV[13] = Math.round(SV[13] / tx) * tx; this.sm = mul(ortho(q, 4, 62), SV);
       g.bindFramebuffer(g.FRAMEBUFFER, this.sh.f); g.viewport(0, 0, SM, SM); g.clear(g.DEPTH_BUFFER_BIT); g.disable(g.CULL_FACE); g.enable(g.POLYGON_OFFSET_FILL); g.polygonOffset(1.5, 3); this.common(this.P.sh, L, this.sm); g.uniformMatrix4fv(this.P.sh.u.uVP, false, this.sm); this.things(this.P.sh); g.disable(g.POLYGON_OFFSET_FILL);
     }
     g.bindFramebuffer(g.FRAMEBUFFER, R.ms); g.viewport(0, 0, R.w, R.h); const fc = L.fog.map((c) => Math.pow(clamp(c * 0.8), 1 / 2.2)); g.clearColor(fc[0], fc[1], fc[2], 1); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT); g.disable(g.BLEND);
     this.common(this.P.obj, L, this.sm); this.things(this.P.obj);
     const G = this.grass[0]; g.uniform1i(this.P.obj.u.uMode, 1); g.uniform1i(this.P.obj.u.uKind, 0); g.bindVertexArray(G.vao); g.bindBuffer(g.ARRAY_BUFFER, G.ib); const M = this.cam.vp, H = this.cur.hours;
-    for (const c of this.chunks) { if (c.at[0] > H) continue; const w = M[3] * c.x + M[11] * c.z + M[15], X = (M[0] * c.x + M[8] * c.z + M[12]) / w, Y = (M[1] * c.x + M[9] * c.z + M[13]) / w, pad = 1 + (2.6 / v.dist) * 3.9; if (Math.abs(X) > pad * Math.max(1, this.H / this.W) || Math.abs(Y) > pad) continue; let a = 0, b = c.at.length; while (a < b) { const m = (a + b) >> 1; if (c.at[m] <= H) a = m + 1; else b = m; } for (const k of [4, 5, 6]) g.vertexAttribPointer(k, 4, g.FLOAT, false, 48, c.from * 48 + (k - 4) * 16); g.drawElementsInstanced(g.TRIANGLES, G.n, g.UNSIGNED_INT, 0, Math.ceil(a * this.dens)); }
+    for (const c of this.chunks) { if (c.at[0] > H) continue; const w = M[3] * c.x + M[11] * c.z + M[15], X = (M[0] * c.x + M[8] * c.z + M[12]) / w, Y = (M[1] * c.x + M[9] * c.z + M[13]) / w, pad = 1 + (2.6 / v.dist) * 3.9; if (Math.abs(X) > pad * Math.max(1, this.H / this.W) || Math.abs(Y) > pad) continue; let a = 0, b = c.at.length; while (a < b) { const m = (a + b) >> 1; if (c.at[m] <= H) a = m + 1; else b = m; } for (const k of [4, 5, 6]) g.vertexAttribPointer(k, 4, g.FLOAT, false, 48, c.from * 48 + (k - 4) * 16); g.drawElementsInstanced(g.TRIANGLES, G.n, g.UNSIGNED_INT, 0, Math.ceil(a * LEVELS[this.level].d)); }
     this.common(this.P.land, L, this.sm); g.uniform1f(this.P.land.u.uWet, smooth((H - 100) / 2)); g.bindVertexArray(this.land.vao); g.drawElements(g.TRIANGLES, this.land.n, g.UNSIGNED_INT, 0);
     g.enable(g.BLEND); g.depthMask(false);
     if (H > 100) { g.blendFunc(g.SRC_ALPHA, g.ONE_MINUS_SRC_ALPHA); this.common(this.P.water, L, this.sm); g.uniform1f(this.P.water.u.uLvl, lerp(-0.62, WATER, smooth((H - 100) / 2)) - (1 - this.cur.health) * 0.2); g.bindVertexArray(this.lake.vao); g.drawElements(g.TRIANGLES, this.lake.n, g.UNSIGNED_INT, 0); }

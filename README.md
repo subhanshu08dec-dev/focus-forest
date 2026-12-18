@@ -12,6 +12,8 @@ A focus timer with two daily targets, Lecture (5 h) and Practice (3 h), and a pi
 
 Needs Android 8.0 or newer. Every push to `main` tests the app, builds a new APK and publishes it there. New versions install over old ones and keep your data. The app also finds them itself: **Settings > Check for updates** downloads and installs the newest release. This works only while the repository is public, because the app has no GitHub login.
 
+While a session is open and you leave the app, a small floating timer stays at the edge of the screen (needs the "Display over other apps" permission).
+
 ## Accounts and friends (optional)
 
 The app works fully without an account. Backup across devices and friends need a free Supabase project:
@@ -56,6 +58,7 @@ gradle -p android :app:assembleRelease   # needs JDK 17 and the Android SDK
 | `src/world` | The 3D land: WebGL 2 renderer, models (all made in code), milestones |
 | `src/ui` | Screens |
 | `android` | A small native shell: notifications, back button, backups |
+| | `FloatService` and `Bubble` draw the floating timer. The web app owns the timer; presses outside it are queued with their time. |
 | `supabase` | Schema with row level security, and `security_test.sql`, which attacks it on a local Postgres |
 
 `dist/` is also an installable web app (PWA) when served over HTTPS.

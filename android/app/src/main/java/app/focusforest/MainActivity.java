@@ -65,6 +65,11 @@ public class MainActivity extends Activity {
       return in;
     });
     if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
+    FloatService.onAction = () -> { if (web != null) web.evaluateJavascript("window.__timer&&window.__timer()", null); };
+    android.view.Display.Mode best = null; // ask for the screen's fastest mode at its current size
+    android.view.Display.Mode now = getWindowManager().getDefaultDisplay().getMode();
+    for (android.view.Display.Mode m : getWindowManager().getDefaultDisplay().getSupportedModes()) if (m.getPhysicalWidth() == now.getPhysicalWidth() && (best == null || m.getRefreshRate() > best.getRefreshRate())) best = m;
+    if (best != null) { android.view.WindowManager.LayoutParams a = getWindow().getAttributes(); a.preferredDisplayModeId = best.getModeId(); getWindow().setAttributes(a); }
     open();
   }
 
@@ -102,7 +107,9 @@ public class MainActivity extends Activity {
   @Override public void onBackPressed() { back(); }
   @Override protected void onPause() { super.onPause(); if (web != null) web.onPause(); }
   @Override protected void onResume() { super.onResume(); if (web != null) web.onResume(); }
-  @Override protected void onDestroy() { if (web != null) { root.removeView(web); web.destroy(); web = null; } super.onDestroy(); }
+  @Override protected void onStart() { super.onStart(); FloatService.visible(this, true); }
+  @Override protected void onStop() { super.onStop(); FloatService.visible(this, false); }
+  @Override protected void onDestroy() { FloatService.onAction = null; if (web != null) { root.removeView(web); web.destroy(); web = null; } super.onDestroy(); }
 
   class Client extends WebViewClient {
     @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
@@ -176,8 +183,11 @@ public class MainActivity extends Activity {
   class Shell {
     @JavascriptInterface public void alarm(String id, double at, String title, String text) { Alarms.set(MainActivity.this, id, (long) at, title, text); }
     @JavascriptInterface public void cancel(String id) { Alarms.cancel(MainActivity.this, id); }
-    @JavascriptInterface public void running(double base, String title) { if (notify_()) Alarms.running(MainActivity.this, (long) base, title); }
-    @JavascriptInterface public void idle() { getSystemService(NotificationManager.class).cancel(Alarms.RUN_ID); }
+    @JavascriptInterface public void timer(String json) { runOnUiThread(() -> FloatService.sync(MainActivity.this, json)); }
+    @JavascriptInterface public void idle() { runOnUiThread(() -> FloatService.off(MainActivity.this)); }
+    @JavascriptInterface public String takeActions() { return FloatService.take(MainActivity.this); }
+    @JavascriptInterface public boolean canFloat() { return Settings.canDrawOverlays(MainActivity.this); }
+    @JavascriptInterface public void askFloat() { runOnUiThread(() -> { try { startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))); } catch (ActivityNotFoundException e) { startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)); } }); }
     @JavascriptInterface public boolean canNotify() { return notify_(); }
     @JavascriptInterface public void askNotify() {
       runOnUiThread(() -> {

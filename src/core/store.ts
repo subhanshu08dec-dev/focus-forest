@@ -1,14 +1,15 @@
 import { useSyncExternalStore } from 'react';
 import { addSessions, Category, DEFAULT_TARGETS, MIN_SESSION, pauseTimer, resumeTimer, Session, setTargets, startTimer, summarize, Summary, TargetEntry, Targets, Timer, toSessions, elapsed } from './engine';
 import { dayKey } from './time';
+import { takeActions } from './native';
 
 export interface Todo { id: string; text: string; daily: boolean; done: string | null; created: number; updated: number; deleted?: boolean }
-export interface Prefs { invasionTime: string; notifyEvening: boolean; notifyTarget: boolean; motion: 'auto' | 'less' }
+export interface Prefs { invasionTime: string; notifyEvening: boolean; notifyTarget: boolean; motion: 'auto' | 'less'; floating?: boolean /* on unless set to false */ }
 export interface Auth { uid: string; email: string; access: string; refresh: string; expires: number; username: string; code: string; visibility: 'private' | 'friends'; shareProgress: boolean }
 export interface State {
   v: 1; seed: number; firstDay: string; joined: number; welcomed: boolean;
   sessions: Session[]; targets: TargetEntry[]; timer: Timer | null; todos: Todo[]; prefs: Prefs; settingsUpdated: number;
-  seenSuccess: string; seenHours: number; owner: string | null; auth: Auth | null; cloud: { url: string; key: string } | null;
+  seenSuccess: string; seenHours: number; askedFloat?: boolean; owner: string | null; auth: Auth | null; cloud: { url: string; key: string } | null;
   cursor: number; todosPushed: number; unsent: string[]; // sync bookkeeping
 }
 const KEY = 'focus-forest.v1';
@@ -43,6 +44,8 @@ export const useStore = () => useSyncExternalStore(subscribe, getState);
 export const timerStart = (cat: Category, goal = 0) => update((s) => (s.timer ? s : { ...s, timer: startTimer(uid(), cat, Date.now(), goal) }));
 export const timerPause = () => update((s) => (s.timer ? { ...s, timer: pauseTimer(s.timer, Date.now()) } : s));
 export const timerResume = () => update((s) => (s.timer ? { ...s, timer: resumeTimer(s.timer, Date.now()) } : s));
+/** Applies pauses and resumes made outside the app, at the moment they were pressed. */
+export function applyOutside() { const l = takeActions(); if (l.length) update((s) => { let t = s.timer; for (const a of l) if (t && a.id === t.id) t = a.act === 'pause' ? pauseTimer(t, a.at) : resumeTimer(t, Math.max(a.at, t.segs.length ? t.segs[t.segs.length - 1][1] : 0)); return t === s.timer ? s : { ...s, timer: t }; }); }
 export const timerDiscard = (id: string) => update((s) => (s.timer?.id === id ? { ...s, timer: null } : s));
 export function timerFinish(id: string, keep?: number): 'saved' | 'short' | 'gone' {
   let out: 'saved' | 'short' | 'gone' = 'gone';

@@ -69,6 +69,7 @@ test('timer: start, pause, resume, stop', () => {
   const r = E.toSessions(t, t0 + 1030e3); assert.equal(r.length, 1); assert.equal(r[0].seconds, 90); assert.equal(r[0].cat, 'lecture');
 });
 test('timer survives being closed: only timestamps matter', () => { const t = JSON.parse(JSON.stringify(E.startTimer('a', 'practice', 1000))); assert.equal(E.elapsed(t, 1000 + 7200e3), 7200); });
+test('a pause made outside the app counts from when it was pressed', () => { let t = E.startTimer('a', 'lecture', 0); t = E.pauseTimer(t, 60e3); t = E.resumeTimer(t, 100e3); assert.equal(E.elapsed(t, 130e3), 90); });
 test('clock moved backwards never gives negative time', () => { const t = E.startTimer('a', 'lecture', 5000); assert.equal(E.elapsed(t, 1000), 0); assert.equal(E.toSessions(t, 1000).length, 0); });
 test('a run past midnight is split by local day', () => {
   const r = E.toSessions(E.startTimer('m', 'lecture', atTime(D0, '23:30')), atTime(day(1), '01:00'));

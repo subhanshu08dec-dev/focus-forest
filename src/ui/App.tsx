@@ -59,24 +59,24 @@ const hours = d.hours;
     return () => { removeEventListener('resize', fit); document.removeEventListener('visibilitychange', vis); s.stop(); };
   }, []); // eslint-disable-line
   useEffect(() => { scene.current?.set(view); });
-  useEffect(() => { const s = scene.current; if (!s) return; s.reduced = still; s.calm = route === 'focus' && !visit; if (scenic && !document.hidden) s.start(); else { const h = setTimeout(() => s.stop(), 450); return () => clearTimeout(h); } }, [scenic, still, route, visit]);
+  useEffect(() => { const s = scene.current; if (!s) return; s.reduced = still; s.calm = route === 'focus' && !visit; if (scenic && !document.hidden) s.start(); else { const h = setTimeout(() => s.stop(), 380); return () => clearTimeout(h); } }, [scenic, still, route, visit]);
   const first = useRef(true), frame = useCallback((instant = false) => {
     const wide = innerWidth > 820, r = visit ? 'forest' : route;
     scene.current?.camera(r === 'home' ? { dist: wide ? 17 : 20, lift: wide ? 0 : 0.3, x: wide ? -2.4 : 0, z: wide ? 0.4 : 0 } : r === 'focus' ? { dist: 13, lift: 0, x: 0.2, z: 1 } : { dist: wide ? 18 : 22, lift: wide ? 0 : 0.1, x: 0, z: 0 }, instant);
   }, [route, visit]);
   useEffect(() => { if (!scenic) return; frame(first.current); first.current = false; }, [frame, scenic]);
   // one finger moves, two fingers zoom and turn, a tap touches, a double tap zooms in
-  const fingers = useRef(new Map<number, { x: number; y: number }>()), moved = useRef(false), lastTap = useRef({ t: 0, x: 0, y: 0 });
+  const vel = useRef({ x: 0, y: 0, t: 0 }), fingers = useRef(new Map<number, { x: number; y: number }>()), moved = useRef(false), lastTap = useRef({ t: 0, x: 0, y: 0 });
   const pointer = {
-    onPointerDown: (e: React.PointerEvent) => { (e.target as Element).setPointerCapture?.(e.pointerId); if (!fingers.current.size) moved.current = false; fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY }); },
+    onPointerDown: (e: React.PointerEvent) => { (e.target as Element).setPointerCapture?.(e.pointerId); if (!fingers.current.size) { moved.current = false; vel.current = { x: 0, y: 0, t: e.timeStamp }; scene.current?.fling(0, 0); } fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY }); },
     onPointerMove: (e: React.PointerEvent) => {
       const f = fingers.current, p = f.get(e.pointerId), s = scene.current; if (!p || !s) return; const x = e.clientX, y = e.clientY;
-      if (f.size === 1) { if (!moved.current && Math.hypot(x - p.x, y - p.y) < 7) return; moved.current = true; if (e.shiftKey || e.buttons === 2) s.turn((p.x - x) * 0.006); else s.pan(x - p.x, y - p.y); }
+      if (f.size === 1) { if (!moved.current && Math.hypot(x - p.x, y - p.y) < 7) return; moved.current = true; if (e.shiftKey || e.buttons === 2) s.turn((p.x - x) * 0.006); else { s.pan(x - p.x, y - p.y); const v = vel.current, dt = Math.max(1, e.timeStamp - v.t), k = Math.min(1, dt / 40); v.x += ((x - p.x) / dt - v.x) * k; v.y += ((y - p.y) / dt - v.y) * k; v.t = e.timeStamp; } }
       else if (f.size === 2) { moved.current = true; let o = { x: 0, y: 0 }; f.forEach((v, k) => { if (k !== e.pointerId) o = v; }); const a = Math.hypot(p.x - o.x, p.y - o.y), b = Math.hypot(x - o.x, y - o.y); if (a > 10 && b > 10) s.zoom(a / b); const g = Math.atan2(y - o.y, x - o.x) - Math.atan2(p.y - o.y, p.x - o.x); s.turn(Math.atan2(Math.sin(g), Math.cos(g))); s.pan((x - p.x) / 2, (y - p.y) / 2); }
       f.set(e.pointerId, { x, y });
     },
     onPointerUp: (e: React.PointerEvent) => {
-      const had = fingers.current.delete(e.pointerId), s = scene.current; if (!had || moved.current || fingers.current.size || !s) return; const l = lastTap.current, again = e.timeStamp - l.t < 320 && Math.hypot(e.clientX - l.x, e.clientY - l.y) < 40; lastTap.current = { t: again ? 0 : e.timeStamp, x: e.clientX, y: e.clientY };
+      const had = fingers.current.delete(e.pointerId), s = scene.current, v = vel.current; if (had && moved.current && !fingers.current.size && s && e.timeStamp - v.t < 60) s.fling(v.x, v.y); if (!had || moved.current || fingers.current.size || !s) return; const l = lastTap.current, again = e.timeStamp - l.t < 320 && Math.hypot(e.clientX - l.x, e.clientY - l.y) < 40; lastTap.current = { t: again ? 0 : e.timeStamp, x: e.clientX, y: e.clientY };
       if (again) return s.zoom(0.62); const r = s.tap(e.clientX, e.clientY); if (r.scared) N.buzz(22); else if (r.step) { N.buzz(8); setTouched({ s: r.step, k: Date.now() }); }
     },
     onPointerCancel: (e: React.PointerEvent) => { fingers.current.delete(e.pointerId); }, onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
@@ -105,12 +105,13 @@ const hours = d.hours;
     for (let i = 0; i < 3; i++) { const day = addDays(today, i), when = atTime(day, P.invasionTime), left = target - Math.min(d.lecture, d.targets.lecture) - Math.min(d.practice, d.targets.practice); if (P.notifyEvening && when > Date.now() && !(i === 0 && d.success)) N.alarm(`eve${i}`, when, 'The Hollow is here', i === 0 ? `${fmtDur(left)} of focus still saves your land tonight.` : 'Finish today or they will tear it up at midnight.'); else N.cancel(`eve${i}`); }
   }, [today, P.invasionTime, P.notifyEvening, d.success, state.sessions, state.targets, running]); // eslint-disable-line
   useEffect(() => {
-    if (!t || t.since === null) { N.cancel('goal'); N.cancel('target'); if (!t) N.idle(); else N.idle(); return; }
-    const run = elapsed(t, Date.now()), x = summaryOf(state, dayKey(Date.now()), toSessions(t, Date.now())).today, left = x.targets[t.cat] - x[t.cat];
-    N.running(Date.now() - run * 1000, `${NAME[t.cat]} session`);
+    if (!t) { N.cancel('goal'); N.cancel('target'); N.idle(); return; }
+    const now2 = Date.now(), run = elapsed(t, now2), x = summaryOf(state, dayKey(now2), toSessions(t, now2)).today, left = x.targets[t.cat] - x[t.cat];
+    N.showTimer({ id: t.id, title: NAME[t.cat], cat: t.cat, running: t.since !== null, elapsed: Math.round(run * 1000), at: now2, base: Math.round((x[t.cat] - run) * 1000), target: x.targets[t.cat] * 1000, floating: P.floating !== false });
+    if (t.since === null) { N.cancel('goal'); N.cancel('target'); return; }
     if (P.notifyTarget && t.goal > run) N.alarm('goal', Date.now() + (t.goal - run) * 1000, `${fmtDur(t.goal)} of focus done`, 'Finish the session or keep going.'); else N.cancel('goal');
     if (P.notifyTarget && left > 0) N.alarm('target', Date.now() + left * 1000, `${NAME[t.cat]} target reached`, 'Open the app to see what grew.'); else N.cancel('target');
-  }, [t, P.notifyTarget, today, state.targets]); // eslint-disable-line
+  }, [t, P.notifyTarget, P.floating, today, state.targets]); // eslint-disable-line
 
   /* ---- sync quietly when there is something to do and a connection ---- */
   const signed = state.auth?.uid;
@@ -131,6 +132,7 @@ const hours = d.hours;
       <main className="sheet" key={route}>{route === 'insights' && <Insights sum={sum} sessions={state.sessions} visit={visitDay} />}{route === 'friends' && <Friends state={state} visit={visitFriend} openSettings={() => go('settings')} />}{route === 'todo' && <Todos state={state} today={today} />}{route === 'settings' && <Settings key={state.auth?.uid ?? 'none'} state={state} />}</main>}
     {scenic && touched && <div className={`found${touched.isNew ? ' fresh' : ''}`} key={touched.k} role="status"><b>{touched.isNew ? `New: ${touched.s.name}` : touched.s.name}</b><span>{touched.isNew ? touched.s.line : `Arrived after ${fmtDur(touched.s.h * 3600)}`}</span></div>}
     {!visit && <nav aria-label="Main">{NAV.map(([r, l]) => <button key={r} className={`n-${r}`} aria-current={route === r ? 'page' : undefined} onClick={() => go(r)}><Icon n={r} /><span>{l}</span></button>)}</nav>}
+    {state.welcomed && t && N.hasFloat() && !state.askedFloat && !N.canFloat() && P.floating !== false && <Dialog title="Keep the timer in view" onClose={() => update((s) => ({ ...s, askedFloat: true }))}><p>When you leave the app, a small timer can stay at the edge of the screen. Pause it there, or tap the time to come back.</p><p className="soft">Android will open a settings page. Turn on "Display over other apps" for Focus Forest.</p><button className="cta wide" onClick={() => { update((s) => ({ ...s, askedFloat: true })); N.askFloat(); }}>Allow floating timer</button><button className="ghost wide" onClick={() => update((s) => ({ ...s, askedFloat: true }))}>Not now</button></Dialog>}
     <Toasts />
     <div className={`loading${ready || shown ? ' gone' : ''}`} aria-hidden={ready || shown}><svg viewBox="0 0 80 80" aria-hidden="true">{[10, 19, 28].map((r, i) => <circle key={r} cx="40" cy="40" r={r} style={{ animationDelay: `${i * 0.18}s` }} pathLength={1} />)}</svg><p>Waking the land</p></div>
     {!state.welcomed && (ready || shown) && <Welcome state={state} />}

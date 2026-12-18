@@ -3,7 +3,7 @@ import { exportData, importData, savePrefs, saveTargets, State, update } from '.
 import { targetsOn } from '../core/engine';
 import { dayKey, fmtDur } from '../core/time';
 import * as C from '../core/cloud';
-import { askNotify, canAsk, notifyAllowed, save } from '../core/native';
+import { askFloat, askNotify, canFloat, hasFloat, canAsk, notifyAllowed, save } from '../core/native';
 import { check, install, installed, useUpdate } from '../core/update';
 import { Account } from './Friends';
 import { Seg, Switch, toast } from './bits';
@@ -33,6 +33,7 @@ export function Settings({ state }: { state: State }) {
     <Switch on={p.notifyEvening} set={(v) => savePrefs({ notifyEvening: v })} label="Evening warning" hint="When the invasion starts and time is still missing" />
     <Switch on={p.notifyTarget} set={(v) => savePrefs({ notifyTarget: v })} label="Session and target reached" hint="When a running session hits its length or fills a target" />
     {!ok && (p.notifyEvening || p.notifyTarget) && <p className="note">{canAsk() ? <>Notifications are not allowed on this device yet. <button className="link" onClick={ask}>Allow them</button></> : 'This browser blocks notifications for the app. Change that in the browser settings.'}</p>}
+    {hasFloat() && <><h2>Floating timer</h2><Switch on={p.floating !== false} set={(v) => { savePrefs({ floating: v }); if (v && !canFloat()) askFloat(); }} label="Show outside the app" hint="A small timer at the edge of the screen while a session is open" />{p.floating !== false && !canFloat() && <p className="note">Android needs your permission for this. <button className="link" onClick={askFloat}>Allow display over other apps</button></p>}</>}
     <h2>Motion</h2><Seg label="Motion" value={p.motion} set={(m) => savePrefs({ motion: m })} options={[['auto', 'Follow device'], ['less', 'Keep it still']]} />
     <h2>Account</h2>
     {a ? <>
