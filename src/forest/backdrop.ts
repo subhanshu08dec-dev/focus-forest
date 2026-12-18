@@ -2,7 +2,6 @@ import { RGB, Phase, Season, hex, mix, css, grade, rng, clamp } from './color';
 import { canvas, paintTree, Sprite } from './sprites';
 import { riverX, riverW, scaleAt } from './layout';
 
-type G = CanvasRenderingContext2D;
 const ridge = (seed: number, rough: number) => {
   const r = rng(seed), a = Array.from({ length: 7 }, () => [r() * 6.28, 0.7 + r() * 0.6]);
   return (x: number) => { let v = 0, amp = 1, f = 1.1; for (const [p, k] of a) { v += Math.sin(x * f * k + p) * amp; amp *= rough; f *= 2.07; } return v / 2; };

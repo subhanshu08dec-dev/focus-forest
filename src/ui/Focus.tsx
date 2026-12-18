@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Category, elapsed, Summary, Timer } from '../core/engine';
 import { fmtClock, fmtDur, fmtTime } from '../core/time';
 import { getState, State, timerDiscard, timerFinish, timerPause, timerResume, timerStart } from '../core/store';

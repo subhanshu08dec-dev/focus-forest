@@ -1,7 +1,7 @@
 import { PHASES, Phase, PhaseName, Season, clamp, css, hash, hex, lerp, mix, phaseAt, rng, seasonOf, smooth, grade } from './color';
 import { paintTree, paintGround, Sprite, State, Species, Ground, canvas } from './sprites';
 import { layout, Plant, riverX, riverW, scaleAt, Biome } from './layout';
-import { paintSky, paintCloud, paintMountains, paintFarWood, paintSoil, GR, GD, GK, GH, Soil } from './backdrop';
+import { paintSky, paintCloud, paintMountains, paintFarWood, paintSoil, GR, GD, GH, Soil } from './backdrop';
 import { deer, rabbit, fox, bird, butterfly, stalker, beetle, eyes } from './creatures';
 
 export interface SceneState {

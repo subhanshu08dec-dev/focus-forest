@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { State, Todo, todoAdd, todoDone, todoEdit } from '../core/store';
 import { buzz } from '../core/native';
 import { Icon, Seg, toast } from './bits';

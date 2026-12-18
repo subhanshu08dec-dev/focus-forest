@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DayState, levelOf, LEVELS, Session, Summary } from '../core/engine';
 import { addDays, fmtDay, fmtDur, keyDate } from '../core/time';
 import { Icon, Seg } from './bits';
