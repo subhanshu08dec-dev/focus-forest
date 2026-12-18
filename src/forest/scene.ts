@@ -32,6 +32,7 @@ export class ForestScene {
   private clouds: HTMLCanvasElement[] = []; private vig: HTMLCanvasElement | null = null;
   private parts: Part[] = []; private beasts: Beast[] = []; private wave = -1;
   private raf = 0; private last = 0; private t = 0; private started = false; private running = false;
+  private born = performance.now();
   private swell = new Map<Plant, number>();
   reduced = false; onReady?: () => void;
 
@@ -39,7 +40,7 @@ export class ForestScene {
     this.g = cv.getContext('2d', { alpha: false })!;
     this.cur = { ...s }; this.goal = { ...s };
     const r = rng(404);
-    for (let i = 0; i < 5; i++) this.beasts.push({ k: 'stalker', sx: (i % 2 ? 1 : -1) * (0.13 + (i >> 1) * 0.2 + r() * 0.06), d: 0.2 + i * 0.075, from: i % 2 ? 1 : -1, seed: i * 2.3, flee: 0, size: 1 });
+    for (let i = 0; i < 5; i++) { const d = [0.2, 0.3, 0.42, 0.34, 0.56][i], side = i % 2 ? 1 : -1; this.beasts.push({ k: 'stalker', sx: riverX(d) + side * (riverW(d) + [0.05, 0.07, 0.1, 0.32, 0.34][i]), d, from: i % 2 ? 1 : -1, seed: i * 2.3, flee: 0, size: 1.16 }); } // at the water's edge, where nothing hides them
     for (let i = 0; i < 17; i++) this.beasts.push({ k: 'beetle', sx: (r() * 2 - 1) * 0.75, d: 0.32 + r() * 0.75, from: r() < 0.5 ? -1 : 1, seed: r() * 9, flee: 0, size: 0.7 + r() * 0.6 });
     this.beasts.sort((a, b) => a.d - b.d);
     this.relayout(); this.relook();
@@ -108,7 +109,8 @@ export class ForestScene {
     for (const k of ['horizon', 'unit', 'pan'] as const) this.cam[k] = near(this.cam[k], this.camGoal[k], 4);
     for (const b of this.beasts) b.flee = Math.max(0, b.flee - dt);
     if (this.wave >= 0) { this.wave += dt / 2.6; if (this.wave > 1) this.wave = -1; }
-    this.work(this.started ? 7 : 40); this.draw(dt);
+    if (!this.started && this.queue.length && performance.now() - this.born < 5000) return this.work(48); // paint first, show when ready
+    this.work(7); this.draw(dt);
   }
   /** Finish all pending painting now (used for stills). */
   flush() { for (let i = 0; i < 400; i++) { this.draw(0); if (!this.queue.length) break; this.work(1e9); } }
@@ -152,7 +154,7 @@ export class ForestScene {
   private beastAt(b: Beast): [number, number, number] {
     const inv = smooth(this.cur.invasion / 0.5), U = this.U(), hy = this.cam.horizon * this.H, s = scaleAt(b.d);
     const out = Math.max(1 - inv, smooth(b.flee / 2.2) * (b.flee > 6 ? (9 - b.flee) : 1));
-    const wander = Math.sin(this.t * 0.12 + b.seed) * 0.05 * s, sx = b.sx + wander + b.from * clamp(out) * 1.15;
+    const wander = Math.sin(this.t * 0.12 + b.seed) * 0.03 * s, sx = b.sx + wander + b.from * clamp(out) * 1.15;
     return [this.W / 2 + sx * U - this.cam.pan * U * s, hy + b.d * GH * U, s];
   }
 

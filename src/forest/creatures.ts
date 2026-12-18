@@ -16,15 +16,15 @@ function leg(g: G, x: number, y: number, up: number, low: number, a: number, b: 
 
 /** Deer, about 100 units tall, feet at 0,0, facing left. graze 0..1 lowers the head. */
 export function deer(g: G, t: number, graze: number, walk: number, p: Phase, stag: boolean) {
-  const lit = css(grade(hex('#b98652'), 0.9, p)), mid = css(grade(hex('#8a5c36'), 0.45, p)), dk = css(grade(hex('#4a3020'), 0.1, p)), wh = css(grade(hex('#efe3cc'), 0.9, p));
+  const lit = css(grade(hex('#a98158'), 0.9, p)), mid = css(grade(hex('#7c593a'), 0.45, p)), dk = css(grade(hex('#4a3020'), 0.1, p)), wh = css(grade(hex('#efe3cc'), 0.9, p));
   const w = (k: number) => Math.sin(t * 5 + k) * 0.35 * walk;
   for (const [x, k] of [[-19, 2], [25, 4.2]]) leg(g, x + 3, -44, 22, 23, w(k), w(k) * 0.4 + (x > 0 ? -0.12 : 0.05), 6, dk);
   const gr = g.createLinearGradient(0, -72, 0, -38); gr.addColorStop(0, lit); gr.addColorStop(0.55, mid); gr.addColorStop(1, dk);
   shape(g, [-27, -62, -12, -68, 12, -66, 31, -67, 37, -56, 31, -42, 10, -39, -14, -40, -29, -48], gr);
   for (const [x, k] of [[-21, 0], [29, 2.6]]) leg(g, x, -46, 23, 24, w(k), w(k) * 0.4 + (x > 0 ? -0.14 : 0.04), 7.2, mid);
   shape(g, [34, -64, 41, -60, 40, -50, 35, -53], wh);
-  const hx = -44 - graze * 8, hy = -96 + graze * 82;
-  g.strokeStyle = mid; g.lineWidth = 12; g.lineCap = 'round'; g.beginPath(); g.moveTo(-24, -56); g.quadraticCurveTo(-36, -70 + graze * 30, hx + 3, hy + 3); g.stroke();
+  const hx = -41 - graze * 10, hy = -86 + graze * 72;
+  g.strokeStyle = mid; g.lineWidth = 14; g.lineCap = 'round'; g.beginPath(); g.moveTo(-24, -56); g.quadraticCurveTo(-36, -70 + graze * 30, hx + 3, hy + 3); g.stroke();
   g.strokeStyle = lit; g.lineWidth = 5; g.beginPath(); g.moveTo(-28, -61); g.quadraticCurveTo(-40, -74 + graze * 30, hx, hy + 1); g.stroke();
   g.save(); g.translate(hx, hy); g.rotate(-0.25 - graze * 0.55);
   if (stag) { g.strokeStyle = css(grade(hex('#d9c39a'), 0.8, p)); for (const s of [-1, 1]) { g.lineWidth = 2; g.beginPath(); g.moveTo(1, -4); g.quadraticCurveTo(10 + s * 5, -16, 4 + s * 8, -32); g.moveTo(7 + s * 4, -14); g.lineTo(-4 + s * 4, -24); g.moveTo(7 + s * 6, -23); g.lineTo(15 + s * 5, -32); g.stroke(); } }
