@@ -1,0 +1,43 @@
+name: Android APK
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: write }
+concurrency: { group: apk-${{ github.ref }}, cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+      VERSION_CODE: ${{ github.run_number }}
+      VERSION_NAME: 1.0.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund
+      - run: npm run types
+      - run: npm test
+      - run: npm run build
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: 8.14.3 }
+      - name: Use your own signing key, if there is one
+        env: { KEYSTORE_BASE64: '${{ secrets.KEYSTORE_BASE64 }}', P: '${{ secrets.KEYSTORE_PASSWORD }}', A: '${{ secrets.KEY_ALIAS }}' }
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/key.jks"
+            { echo "KEYSTORE_FILE=$RUNNER_TEMP/key.jks"; echo "KEYSTORE_PASSWORD=$P"; echo "KEY_ALIAS=$A"; } >> "$GITHUB_ENV"
+          fi
+      - run: gradle -p android :app:lintVitalRelease :app:assembleRelease --console=plain
+      - run: cp android/app/build/outputs/apk/release/app-release.apk focus-forest.apk && $ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs focus-forest.apk && ls -l focus-forest.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: focus-forest-apk, path: focus-forest.apk }
+      - name: Publish the release
+        if: github.ref == 'refs/heads/main'
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release create "v$VERSION_NAME" focus-forest.apk --target "$GITHUB_SHA" --title "Focus Forest $VERSION_NAME" --notes "Download focus-forest.apk on your Android phone (8.0 or newer) and open it to install."

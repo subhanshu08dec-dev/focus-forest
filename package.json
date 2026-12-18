@@ -1,0 +1,6 @@
+{
+  "name": "focus-forest", "version": "1.0.0", "private": true, "type": "module",
+  "scripts": { "dev": "node scripts/build.mjs --serve", "build": "node scripts/build.mjs", "test": "node scripts/test.mjs", "types": "tsc" },
+  "dependencies": { "react": "19.2.8", "react-dom": "19.2.8" },
+  "devDependencies": { "@types/node": "^22.0.0", "@types/react": "^19.0.0", "@types/react-dom": "^19.0.0", "esbuild": "0.28.2", "typescript": "6.0.3" }
+}

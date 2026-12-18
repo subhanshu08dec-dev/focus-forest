@@ -1,0 +1,1 @@
+-keepclassmembers class app.focusforest.** { @android.webkit.JavascriptInterface <methods>; }

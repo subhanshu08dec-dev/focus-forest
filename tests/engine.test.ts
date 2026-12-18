@@ -1,0 +1,82 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as E from '../src/core/engine';
+import { addDays, atTime, dayKey, dayStart } from '../src/core/time';
+
+const H = 3600, D0 = '2026-03-02';
+const day = (n: number) => addDays(D0, n);
+let n = 0;
+const s = (d: string, cat: E.Category, hours: number): E.Session => ({ id: `s${n++}`, run: 'r', cat, day: d, start: dayStart(d) + n, end: dayStart(d) + n + hours * H * 1000, seconds: hours * H });
+const full = (d: string) => [s(d, 'lecture', 5), s(d, 'practice', 3)];
+const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
+
+test('defaults are 5h lecture and 3h practice', () => assert.deepEqual(E.targetsOn([], D0), { lecture: 18000, practice: 10800 }));
+test('5h + 2h of 8h is 87.5% and not a success', () => {
+  const r = E.summarize([s(D0, 'lecture', 5), s(D0, 'practice', 2)], [], D0, D0);
+  near(r.today.completion, 0.875); assert.equal(r.today.success, false); assert.equal(r.streak, 0);
+});
+test('extra lecture time cannot stand in for practice', () => {
+  const r = E.summarize([s(D0, 'lecture', 9)], [], D0, D0); near(r.today.completion, 5 / 8); assert.equal(r.today.success, false);
+});
+test('three empty missed days: 20, 30, 50 percent, then destroyed', () => {
+  const r = E.summarize(full(D0), [], D0, day(4));
+  [1, 0.8, 0.5, 0].forEach((h, i) => near(r.days[i].health, h)); assert.equal(r.missedRun, 3); assert.equal(r.health, 0);
+});
+test('damage uses the health at the start of the missed run', () => {
+  // destroyed, one good day (25%), then three missed days take 20/30/50% of that 25%
+  const r = E.summarize([...full(D0), ...full(day(4))], [], D0, day(8));
+  near(r.days[4].health, 0.25); near(r.days[5].health, 0.2); near(r.days[6].health, 0.125); near(r.days[7].health, 0);
+});
+test('damage is proportional to what was missed', () => {
+  const r = E.summarize([...full(D0), s(day(1), 'lecture', 5), s(day(1), 'practice', 2.6)], [], D0, day(2));
+  near(r.days[1].completion, 0.95); near(r.days[1].damage, 0.01);
+});
+test('a successful day resets the missed run', () => {
+  const r = E.summarize([...full(D0), ...full(day(3))], [], D0, day(5));
+  near(r.days[2].health, 0.5); near(r.days[3].health, 0.75); near(r.days[4].damage, 0.2 * 0.75); assert.equal(r.days[4].missedRun, 1);
+});
+test('three good days restore a destroyed forest, history intact', () => {
+  const all = [...full(D0), ...full(day(4)), ...full(day(5)), ...full(day(6))], r = E.summarize(all, [], D0, day(6));
+  near(r.health, 1); assert.equal(r.streak, 3); assert.equal(r.successes, 4); assert.equal(r.seconds, 32 * H);
+});
+test("today's progress previews healing and never counts as missed", () => {
+  const r = E.summarize([...full(D0), s(day(4), 'lecture', 4)], [], D0, day(4)); near(r.health, 0.125); assert.equal(r.today.status, 'today');
+});
+test('first day is a grace day', () => near(E.summarize([], [], D0, day(1)).health, 1));
+test('streak survives an unfinished today', () => { const r = E.summarize([...full(D0), ...full(day(1))], [], D0, day(2)); assert.equal(r.streak, 2); assert.equal(r.longest, 2); });
+test('changing targets leaves past days alone', () => {
+  const t = E.setTargets([{ from: D0, ...E.DEFAULT_TARGETS }], day(2), { lecture: 4 * H, practice: 4 * H });
+  const r = E.summarize([...full(D0), ...full(day(1)), ...full(day(2))], t, D0, day(2));
+  assert.equal(r.days[0].success, true); assert.equal(r.days[1].success, true); assert.equal(r.days[2].success, false);
+  assert.equal(E.setTargets(t, day(2), E.DEFAULT_TARGETS).length, 2);
+});
+test('a zero target in one category works', () => { const r = E.summarize([s(D0, 'lecture', 2)], [{ from: D0, lecture: 2 * H, practice: 0 }], D0, D0); assert.equal(r.today.success, true); near(r.today.completion, 1); });
+test('at-risk estimate matches the damage that follows', () => {
+  const all = [...full(D0), s(day(2), 'lecture', 4)], now = E.summarize(all, [], D0, day(2)), next = E.summarize(all, [], D0, day(3)); near(E.atRisk(now), next.days[2].damage);
+});
+
+test('timer: start, pause, resume, stop', () => {
+  const t0 = atTime(D0, '10:00'); let t = E.startTimer('a', 'lecture', t0);
+  assert.equal(E.elapsed(t, t0 + 60e3), 60); t = E.pauseTimer(t, t0 + 60e3); assert.equal(E.elapsed(t, t0 + 999e3), 60);
+  assert.equal(E.pauseTimer(t, t0 + 999e3), t); t = E.resumeTimer(t, t0 + 1000e3);
+  const r = E.toSessions(t, t0 + 1030e3); assert.equal(r.length, 1); assert.equal(r[0].seconds, 90); assert.equal(r[0].cat, 'lecture');
+});
+test('timer survives being closed: only timestamps matter', () => { const t = JSON.parse(JSON.stringify(E.startTimer('a', 'practice', 1000))); assert.equal(E.elapsed(t, 1000 + 7200e3), 7200); });
+test('clock moved backwards never gives negative time', () => { const t = E.startTimer('a', 'lecture', 5000); assert.equal(E.elapsed(t, 1000), 0); assert.equal(E.toSessions(t, 1000).length, 0); });
+test('a run past midnight is split by local day', () => {
+  const r = E.toSessions(E.startTimer('m', 'lecture', atTime(D0, '23:30')), atTime(day(1), '01:00'));
+  assert.deepEqual(r.map((x) => [x.day, x.seconds]), [[D0, 1800], [day(1), 3600]]);
+});
+test('trimming keeps the first part of a run', () => { const a = atTime(D0, '10:00'); assert.equal(E.toSessions(E.startTimer('x', 'lecture', a), a + 5 * H * 1000, H)[0].seconds, H); });
+test('recording the same run twice adds nothing', () => {
+  const t = E.startTimer('dup', 'lecture', atTime(D0, '10:00')), r = E.toSessions(t, atTime(D0, '11:00')), once = E.addSessions([], r);
+  assert.equal(E.addSessions(once, E.toSessions(t, atTime(D0, '11:30'))), once);
+});
+test('days stay whole across a clock change', () => { let k = '2026-03-01'; for (let i = 0; i < 60; i++) { const q = addDays(k, 1); assert.notEqual(q, k); assert.equal(dayKey(dayStart(q) - 1), k); k = q; } });
+
+const inv = { now: atTime(D0, '18:30'), at: atTime(D0, '18:00'), success: false, completion: 0.5, firstDay: false, joined: 0, targetSeconds: 8 * H };
+test('invasion only after the set time and only while unfinished', () => {
+  assert.ok(E.invasionLevel(inv) > 0.5); assert.equal(E.invasionLevel({ ...inv, now: inv.at - 1 }), 0); assert.equal(E.invasionLevel({ ...inv, success: true }), 0);
+  assert.equal(E.invasionLevel({ ...inv, firstDay: true, joined: atTime(D0, '17:00') }), 0); assert.ok(E.invasionLevel({ ...inv, firstDay: true, joined: atTime(D0, '08:00') }) > 0);
+});
+test('heatmap levels', () => { assert.deepEqual([[0, 0, false], [1, 0.1, false], [1, 0.5, false], [1, 0.9, false], [1, 1, true]].map(([total, completion, success]) => E.levelOf({ total, completion, success } as never)), [0, 1, 2, 3, 4]); });
