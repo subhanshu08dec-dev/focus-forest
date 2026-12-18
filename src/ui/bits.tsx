@@ -38,7 +38,7 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
     addEventListener('keydown', key); dialogs.push(onClose);
     return () => { removeEventListener('keydown', key); const i = dialogs.indexOf(onClose); if (i >= 0) dialogs.splice(i, 1); before?.focus?.(); };
   }, []); // eslint-disable-line
-  return createPortal(<div className="veil" onClick={(e) => e.target === e.currentTarget && onClose()}><div className="dialog" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}><h2>{title}</h2>{children}</div></div>, document.querySelector('.app')!);
+  return createPortal(<div className="veil" onClick={(e) => e.target === e.currentTarget && onClose()}><div className="dialog" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}><h2>{title}</h2>{children}</div></div>, document.querySelector('.app') ?? document.body);
 }
 export const dialogs: (() => void)[] = [];
 
