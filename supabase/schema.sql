@@ -44,7 +44,7 @@ create table if not exists public.forests (
   seed integer not null, day date not null,
   lecture real not null check (lecture between 0 and 1), practice real not null check (practice between 0 and 1),
   completion real not null check (completion between 0 and 1),
-  health real not null check (health between 0 and 1), elders integer not null,
+  health real not null check (health between 0 and 1), hours real not null default 0 check (hours >= 0),
   streak integer not null, longest integer not null, updated_at timestamptz not null default now()
 );
 create table if not exists public.friendships (
@@ -56,6 +56,9 @@ create table if not exists public.friendships (
   check (requester <> addressee)
 );
 create unique index if not exists friendships_pair on public.friendships (least(requester, addressee), greatest(requester, addressee));
+
+alter table public.forests add column if not exists hours real not null default 0; -- for projects set up before the 3D land
+alter table public.forests drop column if exists elders;
 
 alter table public.profiles enable row level security;
 alter table public.sessions enable row level security;
@@ -126,19 +129,20 @@ begin
   return found;
 end $$;
 
-create or replace function public.friends_list() returns table (
+drop function if exists public.friends_list();
+create function public.friends_list() returns table (
   friendship uuid, username text, state text, visible boolean, shares_progress boolean, seed integer, day date,
-  lecture real, practice real, completion real, health real, elders integer, streak integer, longest integer, updated_at timestamptz
+  lecture real, practice real, completion real, health real, hours real, streak integer, longest integer, updated_at timestamptz
 ) language sql stable security definer set search_path = '' as $$
   select f.id, p.username,
     case when f.status = 'accepted' then 'accepted' when f.addressee = auth.uid() then 'incoming' else 'outgoing' end,
     s.ok, p.share_progress,
     case when s.ok then w.seed end, case when s.ok then w.day end,
-    -- without permission to see progress, growth is only given in quarters and without the split
+    -- without permission to see progress, growth is only given roughly
     case when s.ok then case when p.share_progress then w.lecture else (round(w.completion::numeric * 4) / 4)::real end end,
     case when s.ok then case when p.share_progress then w.practice else (round(w.completion::numeric * 4) / 4)::real end end,
     case when s.ok and p.share_progress then w.completion end,
-    case when s.ok then w.health end, case when s.ok then w.elders end,
+    case when s.ok then w.health end, case when s.ok then case when p.share_progress then w.hours else (round(w.hours::numeric / 25) * 25)::real end end,
     case when s.ok and p.share_progress then w.streak end, case when s.ok and p.share_progress then w.longest end,
     case when s.ok then w.updated_at end
   from public.friendships f

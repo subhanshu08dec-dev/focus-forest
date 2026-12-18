@@ -21,7 +21,7 @@ export function Settings({ state }: { state: State }) {
   return <section className="page narrow"><h1>Settings</h1>
     <h2>Daily targets</h2><TargetEditor state={state} />
     <h2>Evening invasion</h2>
-    <label className="row"><span><b>Starts at</b><small>If today is unfinished by then, the Hollow comes out of the trees.</small></span><input type="time" value={p.invasionTime} onChange={(e) => e.target.value && savePrefs({ invasionTime: e.target.value })} /></label>
+    <label className="row"><span><b>Starts at</b><small>If today is unfinished by then, the Hollow appears and comes closer until midnight.</small></span><input type="time" value={p.invasionTime} onChange={(e) => e.target.value && savePrefs({ invasionTime: e.target.value })} /></label>
     <h2>Notifications</h2>
     <Switch on={p.notifyEvening} set={(v) => savePrefs({ notifyEvening: v })} label="Evening warning" hint="When the invasion starts and time is still missing" />
     <Switch on={p.notifyTarget} set={(v) => savePrefs({ notifyTarget: v })} label="Session and target reached" hint="When a running session hits its length or fills a target" />

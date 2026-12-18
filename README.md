@@ -2,7 +2,7 @@
 
 Your focus builds your forest. Your consistency keeps it alive.
 
-A focus timer with two daily targets, Lecture (5 h) and Practice (3 h), and a living forest that grows with the time you record, is invaded when the day stays unfinished, and recovers when you come back.
+A focus timer with two daily targets, Lecture (5 h) and Practice (3 h), and a piece of bare land in 3D that slowly comes alive with your total hours, is attacked when a day stays unfinished, and recovers when you come back.
 
 ## Install on Android
 
@@ -30,10 +30,10 @@ Friends must use the same project. Only ever use the public (anon or publishable
 | Rule | How it works |
 | --- | --- |
 | Success | Both targets reached. Extra lecture time does not replace practice. |
-| Growth | Lecture grows trees. Practice grows flowers, the stream and wildlife. |
-| Evening invasion | From 6 PM (adjustable) while the day is unfinished. Visual only. |
-| Missed days | Up to 20%, 30%, then 50% of the health the forest had when the run of missed days began, times the share of the target that was missed. From the fourth day on the 50% step repeats. |
-| Recovery | Successful days in a row restore 25, 35 and 40 points, so three rebuild a destroyed forest. |
+| Growth | Total focus hours. 37 milestones from first sprouts (30 min) to the Heartwood (1000 h), with small plants arriving in between. The list is in `src/world/journey.ts`. |
+| Evening invasion | From 6 PM (adjustable) while the day is unfinished. The invaders come closer until midnight, when the damage is counted. |
+| Missed days | Up to 20%, 30%, then 50% of the health the land had when the run of missed days began, times the share of the target that was missed. From the fourth day on the 50% step repeats. |
+| Recovery | Successful days in a row restore 10, 12, 15, 18, then 20 points each, about a week from zero. Hours and milestones are never lost. |
 | First day | Cannot be missed, since you may have joined late. |
 | Target changes | Apply from today. Past days keep the targets they had. |
 
@@ -53,7 +53,7 @@ gradle -p android :app:assembleRelease   # needs JDK 17 and the Android SDK
 | Path | Contents |
 | --- | --- |
 | `src/core` | Timer, targets, damage, storage, sync. `engine.ts` is pure and tested. |
-| `src/forest` | The canvas renderer. All art is painted by code. |
+| `src/world` | The 3D land: WebGL 2 renderer, models (all made in code), milestones |
 | `src/ui` | Screens |
 | `android` | A small native shell: notifications, back button, backups |
 | `supabase` | Schema with row level security, and `security_test.sql`, which attacks it on a local Postgres |
@@ -64,4 +64,4 @@ gradle -p android :app:assembleRelease   # needs JDK 17 and the Android SDK
 
 `android/sideload.keystore` (password `android`) is a shared test key, not a secret. It only makes sure updates install over each other. Before publishing to the Play Store or making this repository public, add your own key as the Actions secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD` and `KEY_ALIAS`. Android treats an app with a new key as a different app, so save a backup in the app's settings first.
 
-Fonts: Cardo and DM Sans, both under the SIL Open Font License (`public/fonts`).
+Font: Inter ExtraBold, SIL Open Font License (`public/fonts`).

@@ -8,7 +8,7 @@ export interface Auth { uid: string; email: string; access: string; refresh: str
 export interface State {
   v: 1; seed: number; firstDay: string; joined: number; welcomed: boolean;
   sessions: Session[]; targets: TargetEntry[]; timer: Timer | null; todos: Todo[]; prefs: Prefs; settingsUpdated: number;
-  seenSuccess: string; owner: string | null; auth: Auth | null; cloud: { url: string; key: string } | null;
+  seenSuccess: string; seenHours: number; owner: string | null; auth: Auth | null; cloud: { url: string; key: string } | null;
   cursor: number; todosPushed: number; unsent: string[]; // sync bookkeeping
 }
 const KEY = 'focus-forest.v1';
@@ -16,7 +16,7 @@ export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Array.from(c
 
 const fresh = (): State => {
   const now = Date.now(), today = dayKey(now);
-  return { v: 1, seed: (Math.random() * 2 ** 30) | 0, firstDay: today, joined: now, welcomed: false, sessions: [], targets: [{ from: today, ...DEFAULT_TARGETS }], timer: null, todos: [], prefs: { invasionTime: '18:00', notifyEvening: true, notifyTarget: true, motion: 'auto' }, settingsUpdated: 0, seenSuccess: '', owner: null, auth: null, cloud: null, cursor: 0, todosPushed: 0, unsent: [] };
+  return { v: 1, seed: (Math.random() * 2 ** 30) | 0, firstDay: today, joined: now, welcomed: false, sessions: [], targets: [{ from: today, ...DEFAULT_TARGETS }], timer: null, todos: [], prefs: { invasionTime: '18:00', notifyEvening: true, notifyTarget: true, motion: 'auto' }, settingsUpdated: 0, seenSuccess: '', seenHours: 0, owner: null, auth: null, cloud: null, cursor: 0, todosPushed: 0, unsent: [] };
 };
 let memoryOnly = false;
 function read(): State | null {

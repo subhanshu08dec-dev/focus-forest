@@ -49,7 +49,7 @@ export function Focus({ state, sum, now, cat, setCat, goal, setGoal }: { state: 
     <div className="log">
       <div className="two"><p><b className="k lecture">Lecture</b><span>{fmtDur(d.lecture)} <small>of {fmtDur(d.targets.lecture)}</small></span></p><p><b className="k practice">Practice</b><span>{fmtDur(d.practice)} <small>of {fmtDur(d.targets.practice)}</small></span></p></div>
       <h2>Today's sessions</h2>
-      {todays.length ? <ol>{todays.map((s) => <li key={s.id}><b className={`k ${s.cat}`}>{NAME[s.cat]}</b><span>{fmtTime(s.start)} to {fmtTime(s.end)}</span><em>{fmtDur(s.seconds)}</em></li>)}</ol> : <p className="soft">Nothing recorded yet. Each session you finish is listed here and feeds the forest.</p>}
+      {todays.length ? <ol>{todays.map((s) => <li key={s.id}><b className={`k ${s.cat}`}>{NAME[s.cat]}</b><span>{fmtTime(s.start)} to {fmtTime(s.end)}</span><em>{fmtDur(s.seconds)}</em></li>)}</ol> : <p className="soft">Nothing recorded yet. Each session you finish is listed here and grows the land.</p>}
     </div>
     {end && t && t.id === end.id && <Finish key={end.id} secs={end.secs} cat={t.cat} onKeep={() => { if (end.wasRunning) timerResume(); setEnd(null); }} onSave={(k) => { const r = timerFinish(end.id, k); setEnd(null); buzz(30); toast(r === 'saved' ? `${fmtDur(k ?? end.secs)} of ${NAME[t.cat].toLowerCase()} recorded.` : 'Too short to record. Sessions need at least 10 seconds.'); }} onDiscard={() => { timerDiscard(end.id); setEnd(null); toast('Session discarded.'); }} />}
   </section>;

@@ -14,9 +14,10 @@ const I: Record<string, React.ReactNode> = {
   play: <path d="M8 5.2v13.6L19 12z" fill="currentColor" />, pause: <path d="M8.5 5.5v13M15.5 5.5v13" strokeWidth="3" />, stop: <rect x="6.5" y="6.5" width="11" height="11" rx="1.5" fill="currentColor" />,
   edit: <path d="M4.5 19.5 5.4 15 15.8 4.6l3.6 3.6L9 18.6zM13.5 7l3.6 3.6" />, trash: <path d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7" />, check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
   flame: <path d="M12 3c.6 3.3 4.9 5.3 4.9 10.2A4.9 4.9 0 0 1 12 18.2a4.9 4.9 0 0 1-4.9-5c0-2.2 1-3.6 2.1-4.7.2 1.5.8 2.3 1.6 2.7C10.6 8.5 10.7 5.6 12 3zM8 21h8" />,
+  minus: <path d="M5 12h14" />, centre: <><circle cx="12" cy="12" r="3" /><path d="M12 3v4M12 17v4M3 12h4M17 12h4" /></>, path: <path d="M6 20c8-2 2-7 6-9s7-3 6-7M6 20a1.5 1.5 0 1 0 0-.1M18 4a1.5 1.5 0 1 0 0-.1" />, lock: <><rect x="6" y="11" width="12" height="8.5" rx="2" /><path d="M8.5 11V8.5a3.5 3.5 0 0 1 7 0V11" /></>,
   eye: <><path d="M2.8 12S6 6 12 6s9.2 6 9.2 6-3.2 6-9.2 6-9.2-6-9.2-6z" /><circle cx="12" cy="12" r="2.6" /></>,
 };
-export const Icon = ({ n, s = 22 }: { n: string; s?: number }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{I[n]}</svg>;
+export const Icon = ({ n, s = 22 }: { n: string; s?: number }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{I[n]}</svg>;
 
 export function Switch({ on, set, label, hint }: { on: boolean; set: (v: boolean) => void; label: string; hint?: string }) {
   return <button type="button" role="switch" aria-checked={on} className="row switch" onClick={() => set(!on)}><span><b>{label}</b>{hint && <small>{hint}</small>}</span><i className={on ? 'tog on' : 'tog'} /></button>;

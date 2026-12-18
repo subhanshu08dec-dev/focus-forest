@@ -1,23 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { atRisk, Category, DayState, invasionLevel, Summary, toSessions, elapsed } from '../core/engine';
-import { addDays, atTime, dayKey, fmtDay, fmtDur } from '../core/time';
+import { addDays, atTime, dayKey, dayStart, fmtDay, fmtDur } from '../core/time';
 import { State, storageFailed, summaryOf, todoDone, update, useStore } from '../core/store';
 import * as N from '../core/native';
 import { cloudConfig, Friend, sync } from '../core/cloud';
-import { ForestScene, SceneState } from '../forest/scene';
-import { biomeFor, stageOf, STAGES } from '../forest/layout';
+import { World, WorldState } from '../world/scene';
+import { landName, nextStep, reached, Step, stepAt, STEPS } from '../world/journey';
 import { Focus, NAME, runTime } from './Focus';
 import { condition, Insights } from './Insights';
 import { Todos } from './Todo';
 import { Friends } from './Friends';
 import { Settings, TargetEditor } from './Settings';
-import { dialogs, Icon, Stem, toast, Toasts } from './bits';
+import { Dialog, dialogs, Icon, Stem, toast, Toasts } from './bits';
 
 type Route = 'home' | 'focus' | 'forest' | 'insights' | 'friends' | 'todo' | 'settings';
 const NAV: [Route, string][] = [['home', 'Home'], ['focus', 'Focus'], ['forest', 'Forest'], ['insights', 'Insights'], ['friends', 'Friends'], ['todo', 'To-do'], ['settings', 'Settings']];
 const SCENIC: Route[] = ['home', 'focus', 'forest'];
-interface Visit { title: string; sub: string; scene: SceneState; back: Route }
-interface Preview { grow: number; health: number; invasion: number; hour: number }
+interface Visit { title: string; sub: string; scene: WorldState; back: Route }
+interface Preview { hours: number; health: number; menace: number; hour: number }
 
 function useNow(running: boolean) {
   const [now, set] = useState(Date.now());
@@ -32,8 +32,8 @@ export function App() {
   const [route, setRoute] = useState<Route>('home'), [visit, setVisit] = useState<Visit | null>(null), [preview, setPreview] = useState<Preview | null>(null);
   const [cat, setCat] = useState<Category>('lecture'), [goal, setGoal] = useState(0), [ready, setReady] = useState(false), [shown, setShown] = useState(false);
   const d = sum.today, target = d.targets.lecture + d.targets.practice, at = atTime(today, state.prefs.invasionTime);
-  const invasion = invasionLevel({ now, at, success: d.success, completion: d.completion, firstDay: today === state.firstDay, joined: state.joined, targetSeconds: target });
-  const elders = Math.min(14, sum.successes - (d.success ? 1 : 0)); // today's tree joins tomorrow, so the scene never re-plants mid-day
+  const invasion = invasionLevel({ now, at, end: dayStart(addDays(today, 1)), success: d.success, firstDay: today === state.firstDay, joined: state.joined, targetSeconds: target });
+const hours = d.hours;
 
   const media = useMemo(() => matchMedia('(prefers-reduced-motion: reduce)'), []), [osStill, setOs] = useState(media.matches);
   useEffect(() => { const f = () => setOs(media.matches); media.addEventListener?.('change', f); return () => media.removeEventListener?.('change', f); }, [media]);
@@ -44,44 +44,63 @@ export function App() {
     window.__back = () => { const top = dialogs[dialogs.length - 1]; if (top) { top(); return true; } if (visit) { setRoute(visit.back); setVisit(null); return true; } if (preview) { setPreview(null); return true; } if (route !== 'home') { go('home'); return true; } return false; };
   }, [route, visit, preview, go]);
 
-  /* ---- the forest ---- */
-  const cv = useRef<HTMLCanvasElement>(null), scene = useRef<ForestScene | null>(null);
-  const own: SceneState = { seed: state.seed, day: today, elders, lecture: d.lectureP, practice: d.practiceP, health: sum.health, invasion };
-  const view: SceneState = visit ? visit.scene : preview ? { ...own, lecture: preview.grow, practice: preview.grow, health: preview.health, invasion: preview.invasion, hour: preview.hour } : own;
+  /* ---- the land ---- */
+  const cv = useRef<HTMLCanvasElement>(null), scene = useRef<World | null>(null), [flat, setFlat] = useState(false), [touched, setTouched] = useState<{ s: Step; k: number; isNew?: boolean } | null>(null);
+  const own: WorldState = { seed: state.seed, hours, health: sum.health, menace: invasion, tier: Math.min(2, sum.missedRun) };
+  const view: WorldState = visit ? visit.scene : preview ? { ...own, hours: preview.hours, health: preview.health, menace: preview.menace, tier: preview.menace ? 1 : 0, hour: preview.hour } : own;
   const scenic = !!visit || SCENIC.includes(route);
   useEffect(() => {
-    const s = new ForestScene(cv.current!, own); scene.current = s; s.onReady = () => setReady(true);
+    let s: World; try { s = new World(cv.current!, own); } catch { setFlat(true); setReady(true); return; }
+    scene.current = s; s.onReady = () => setReady(true);
     const fit = () => s.resize(innerWidth, innerHeight); fit(); addEventListener('resize', fit); s.start();
     const vis = () => (document.hidden ? s.stop() : s.start()); document.addEventListener('visibilitychange', vis);
     return () => { removeEventListener('resize', fit); document.removeEventListener('visibilitychange', vis); s.stop(); };
   }, []); // eslint-disable-line
   useEffect(() => { scene.current?.set(view); });
-  useEffect(() => { const s = scene.current; if (!s) return; s.reduced = still; if (scenic && !document.hidden) s.start(); else { const h = setTimeout(() => s.stop(), 450); return () => clearTimeout(h); } }, [scenic, still]);
-  const first = useRef(true);
-  useEffect(() => {
-    const wide = innerWidth > 820, r = visit ? 'forest' : route; if (!scenic) return;
-    scene.current?.camera(r === 'home' ? { horizon: wide ? 0.5 : 0.36, unit: 1, pan: wide ? -0.1 : 0 } : r === 'focus' ? { horizon: 0.52, unit: 1.12, pan: 0.03 } : { horizon: wide ? 0.5 : 0.46, unit: wide ? 1 : 1.06, pan: 0 }, first.current); first.current = false;
-  }, [route, visit, scenic]);
-  const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  useEffect(() => { const s = scene.current; if (!s) return; s.reduced = still; s.calm = route === 'focus' && !visit; if (scenic && !document.hidden) s.start(); else { const h = setTimeout(() => s.stop(), 450); return () => clearTimeout(h); } }, [scenic, still, route, visit]);
+  const first = useRef(true), frame = useCallback((instant = false) => {
+    const wide = innerWidth > 820, r = visit ? 'forest' : route;
+    scene.current?.camera(r === 'home' ? { dist: wide ? 17 : 20, lift: wide ? 0 : 0.3, x: wide ? -2.4 : 0, z: wide ? 0.4 : 0 } : r === 'focus' ? { dist: 13, lift: 0, x: 0.2, z: 1 } : { dist: wide ? 18 : 22, lift: wide ? 0 : 0.1, x: 0, z: 0 }, instant);
+  }, [route, visit]);
+  useEffect(() => { if (!scenic) return; frame(first.current); first.current = false; }, [frame, scenic]);
+  // one finger moves, two fingers zoom and turn, a tap touches, a double tap zooms in
+  const fingers = useRef(new Map<number, { x: number; y: number }>()), moved = useRef(false), lastTap = useRef({ t: 0, x: 0, y: 0 });
   const pointer = {
-    onPointerDown: (e: React.PointerEvent) => { drag.current = { x: e.clientX, y: e.clientY, moved: false }; },
-    onPointerMove: (e: React.PointerEvent) => { const q = drag.current; if (!q) return; const dx = e.clientX - q.x; if (!q.moved && Math.abs(dx) < 6) return; q.moved = true; q.x = e.clientX; scene.current?.pan(dx); },
-    onPointerUp: (e: React.PointerEvent) => { const q = drag.current; drag.current = null; if (q && !q.moved) { const n = scene.current?.tap(e.clientX, e.clientY) ?? 0; if (n) N.buzz(18); } }, onPointerCancel: () => { drag.current = null; },
+    onPointerDown: (e: React.PointerEvent) => { (e.target as Element).setPointerCapture?.(e.pointerId); if (!fingers.current.size) moved.current = false; fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY }); },
+    onPointerMove: (e: React.PointerEvent) => {
+      const f = fingers.current, p = f.get(e.pointerId), s = scene.current; if (!p || !s) return; const x = e.clientX, y = e.clientY;
+      if (f.size === 1) { if (!moved.current && Math.hypot(x - p.x, y - p.y) < 7) return; moved.current = true; if (e.shiftKey || e.buttons === 2) s.turn((p.x - x) * 0.006); else s.pan(x - p.x, y - p.y); }
+      else if (f.size === 2) { moved.current = true; let o = { x: 0, y: 0 }; f.forEach((v, k) => { if (k !== e.pointerId) o = v; }); const a = Math.hypot(p.x - o.x, p.y - o.y), b = Math.hypot(x - o.x, y - o.y); if (a > 10 && b > 10) s.zoom(a / b); const g = Math.atan2(y - o.y, x - o.x) - Math.atan2(p.y - o.y, p.x - o.x); s.turn(Math.atan2(Math.sin(g), Math.cos(g))); s.pan((x - p.x) / 2, (y - p.y) / 2); }
+      f.set(e.pointerId, { x, y });
+    },
+    onPointerUp: (e: React.PointerEvent) => {
+      const had = fingers.current.delete(e.pointerId), s = scene.current; if (!had || moved.current || fingers.current.size || !s) return; const l = lastTap.current, again = e.timeStamp - l.t < 320 && Math.hypot(e.clientX - l.x, e.clientY - l.y) < 40; lastTap.current = { t: again ? 0 : e.timeStamp, x: e.clientX, y: e.clientY };
+      if (again) return s.zoom(0.62); const r = s.tap(e.clientX, e.clientY); if (r.scared) N.buzz(22); else if (r.step) { N.buzz(8); setTouched({ s: r.step, k: Date.now() }); }
+    },
+    onPointerCancel: (e: React.PointerEvent) => { fingers.current.delete(e.pointerId); }, onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+    onWheel: (e: React.WheelEvent) => scene.current?.zoom(Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * 0.004)),
   };
+  useEffect(() => { if (!touched) return; const h = setTimeout(() => setTouched(null), touched.isNew ? 5200 : 2600); return () => clearTimeout(h); }, [touched]);
 
   /* ---- moments ---- */
   const prevInv = useRef(0);
   useEffect(() => {
-    if (d.success && state.seenSuccess !== today && ready) { update((s) => ({ ...s, seenSuccess: today })); scene.current?.victory(); N.buzz(60); toast(prevInv.current > 0 ? 'The Hollow has fled. Your forest is safe tonight.' : 'Both targets done. Your forest is fully grown.'); }
+    if (d.success && state.seenSuccess !== today && ready) { update((s) => ({ ...s, seenSuccess: today })); scene.current?.victory(); N.buzz(60); toast(prevInv.current > 0 ? 'The Hollow has fled. Your land is safe tonight.' : 'Both targets done. Your land is safe today.'); }
     prevInv.current = invasion;
   }, [d.success, today, ready, invasion]); // eslint-disable-line
+  const fresh = reached(hours).length; // a milestone was crossed: show where it happened
+  useEffect(() => {
+    if (!ready || !state.welcomed || hours <= state.seenHours) return; const news = STEPS.filter((s) => s.h > state.seenHours && s.h <= hours); if (!news.length) return; const s = news[news.length - 1];
+    update((q) => ({ ...q, seenHours: hours })); setTouched({ s, k: Date.now(), isNew: true }); N.buzz(40); if (!scenic || visit || preview || route === 'focus') return;
+    scene.current?.camera({ x: s.at[0], z: s.at[1], dist: 11 }); scene.current?.burst(50); const h = setTimeout(() => frame(), 4600); return () => clearTimeout(h);
+  }, [fresh, ready, state.welcomed]); // eslint-disable-line
   useEffect(() => { if (storageFailed()) toast('This browser is not saving data. Your progress will be lost when you close it.'); }, []);
   useEffect(() => { const h = setTimeout(() => setShown(true), 6000); return () => clearTimeout(h); }, []);
 
   /* ---- notifications: set from the current state, so they are right even if the app is closed ---- */
   const P = state.prefs;
   useEffect(() => {
-    for (let i = 0; i < 3; i++) { const day = addDays(today, i), when = atTime(day, P.invasionTime), left = target - Math.min(d.lecture, d.targets.lecture) - Math.min(d.practice, d.targets.practice); if (P.notifyEvening && when > Date.now() && !(i === 0 && d.success)) N.alarm(`eve${i}`, when, 'The Hollow is at the treeline', i === 0 ? `${fmtDur(left)} of focus still protects your forest tonight.` : 'Your forest needs you. Finish today to keep it safe.'); else N.cancel(`eve${i}`); }
+    for (let i = 0; i < 3; i++) { const day = addDays(today, i), when = atTime(day, P.invasionTime), left = target - Math.min(d.lecture, d.targets.lecture) - Math.min(d.practice, d.targets.practice); if (P.notifyEvening && when > Date.now() && !(i === 0 && d.success)) N.alarm(`eve${i}`, when, 'The Hollow is here', i === 0 ? `${fmtDur(left)} of focus still saves your land tonight.` : 'Finish today or they will tear it up at midnight.'); else N.cancel(`eve${i}`); }
   }, [today, P.invasionTime, P.notifyEvening, d.success, state.sessions, state.targets, running]); // eslint-disable-line
   useEffect(() => {
     if (!t || t.since === null) { N.cancel('goal'); N.cancel('target'); if (!t) N.idle(); else N.idle(); return; }
@@ -95,32 +114,37 @@ export function App() {
   const signed = state.auth?.uid;
   useEffect(() => { if (!signed || !cloudConfig()) return; const f = () => { if (!document.hidden) sync().catch(() => {}); }; const h = setTimeout(f, 1500); addEventListener('online', f); document.addEventListener('visibilitychange', f); const iv = setInterval(f, 300000); return () => { clearTimeout(h); clearInterval(iv); removeEventListener('online', f); document.removeEventListener('visibilitychange', f); }; }, [signed, state.sessions.length, state.todos, state.targets]);
 
-  const visitDay = (x: DayState) => { let n = 0; for (const q of sum.days) { if (q.day >= x.day) break; if (q.success) n++; } setVisit({ title: fmtDay(x.day, { day: 'numeric', month: 'long', year: 'numeric' }), sub: `${biomeFor(state.seed, x.day).name}, ${Math.round(x.completion * 100)}% of target, forest health ${Math.round(x.health * 100)}%`, back: 'insights', scene: { seed: state.seed, day: x.day, elders: Math.min(14, n), lecture: x.lectureP, practice: x.practiceP, health: x.health, invasion: 0, month: +x.day.slice(5, 7) - 1 } }); };
-  const visitFriend = (f: Friend) => { const current = f.day === today; setVisit({ title: `${f.username}'s forest`, sub: [condition(f.health!), f.completion !== null ? `${Math.round((current ? f.completion : 0) * 100)}% of today's target` : '', f.streak ? `${f.streak} day streak` : ''].filter(Boolean).join(', '), back: 'friends', scene: { seed: f.seed!, day: today, elders: f.elders ?? 0, lecture: current ? f.lecture ?? 0 : 0, practice: current ? f.practice ?? 0 : 0, health: f.health!, invasion: 0 } }); };
+  const visitDay = (x: DayState) => setVisit({ title: fmtDay(x.day, { day: 'numeric', month: 'long', year: 'numeric' }), sub: `${landName(x.hours)} at ${fmtDur(x.hours * 3600)}, ${Math.round(x.health * 100)}% health`, back: 'insights', scene: { seed: state.seed, hours: x.hours, health: x.health, menace: 0, tier: 0 } });
+  const visitFriend = (f: Friend) => { const current = f.day === today; setVisit({ title: `${f.username}'s land`, sub: [`${landName(f.hours ?? 0)}, ${Math.round(f.hours ?? 0)}h`, condition(f.health!).toLowerCase(), f.completion !== null ? `${Math.round((current ? f.completion : 0) * 100)}% of today's target` : '', f.streak ? `${f.streak} day streak` : ''].filter(Boolean).join(', '), back: 'friends', scene: { seed: f.seed!, hours: f.hours ?? 0, health: f.health!, menace: 0, tier: 0 } }); };
 
-  const dark = ['dusk', 'night'].includes(scene.current?.phaseName ?? '') || (new Date(now).getHours() + 5) % 24 < 10.5;
-  return <div className={`app ${scenic ? 'scenic' : 'plain'} r-${visit ? 'visit' : preview ? 'preview' : route}${dark ? ' dark' : ''}${still ? ' still' : ''}${state.welcomed ? '' : ' new'}`}>
-    <canvas ref={cv} {...pointer} role="img" aria-label={`Your forest: ${STAGES[stageOf(d.completion)]}, ${condition(sum.health)}${invasion ? ', under invasion' : ''}`} />
+  const hr = new Date(now).getHours() + new Date(now).getMinutes() / 60, dark = hr >= 18.5 || hr < 5.5;
+  return <div className={`app ${scenic ? 'scenic' : 'plain'} r-${visit ? 'visit' : preview ? 'preview' : route}${dark ? ' dark' : ''}${still ? ' still' : ''}${state.welcomed ? '' : ' new'}${flat ? ' flat' : ''}`}>
+    <canvas ref={cv} {...pointer} role="img" aria-label={`Your land: ${landName(hours)}, ${condition(sum.health)}${invasion ? ', under invasion' : ''}`} />
     <div className="scrim" aria-hidden="true" />
     {visit ? <VisitView v={visit} close={() => { setRoute(visit.back); setVisit(null); }} /> :
       route === 'home' ? <Home {...{ state, sum, invasion, now, go }} /> :
       route === 'focus' ? <Focus {...{ state, sum, now, cat, setCat, goal, setGoal }} /> :
-      route === 'forest' ? <Forest {...{ state, sum, invasion, preview, setPreview }} scene={scene} /> :
+      route === 'forest' ? <Forest {...{ state, sum, invasion, preview, setPreview, now }} scene={scene} recentre={() => frame()} /> :
       <main className="sheet" key={route}>{route === 'insights' && <Insights sum={sum} sessions={state.sessions} visit={visitDay} />}{route === 'friends' && <Friends state={state} visit={visitFriend} openSettings={() => go('settings')} />}{route === 'todo' && <Todos state={state} today={today} />}{route === 'settings' && <Settings key={state.auth?.uid ?? 'none'} state={state} />}</main>}
+    {scenic && touched && <div className={`found${touched.isNew ? ' fresh' : ''}`} key={touched.k} role="status"><b>{touched.isNew ? `New: ${touched.s.name}` : touched.s.name}</b><span>{touched.isNew ? touched.s.line : `Arrived after ${fmtDur(touched.s.h * 3600)}`}</span></div>}
     {!visit && <nav aria-label="Main">{NAV.map(([r, l]) => <button key={r} className={`n-${r}`} aria-current={route === r ? 'page' : undefined} onClick={() => go(r)}><Icon n={r} /><span>{l}</span></button>)}</nav>}
     <Toasts />
-    <div className={`loading${ready || shown ? ' gone' : ''}`} aria-hidden={ready || shown}><svg viewBox="0 0 80 80" aria-hidden="true">{[10, 19, 28].map((r, i) => <circle key={r} cx="40" cy="40" r={r} style={{ animationDelay: `${i * 0.18}s` }} pathLength={1} />)}</svg><p>Waking the forest</p></div>
+    <div className={`loading${ready || shown ? ' gone' : ''}`} aria-hidden={ready || shown}><svg viewBox="0 0 80 80" aria-hidden="true">{[10, 19, 28].map((r, i) => <circle key={r} cx="40" cy="40" r={r} style={{ animationDelay: `${i * 0.18}s` }} pathLength={1} />)}</svg><p>Waking the land</p></div>
     {!state.welcomed && (ready || shown) && <Welcome state={state} />}
   </div>;
 }
 
+const toMidnight = (now: number) => fmtDur(Math.ceil((dayStart(addDays(dayKey(now), 1)) - now) / 60000) * 60);
+function Next({ hours }: { hours: number }) {
+  const { next, t } = stepAt(hours); return <div className="next"><p>{next ? <>Next: {next.name}<span>in {fmtDur(Math.max(60, (next.h - hours) * 3600))}</span></> : <>Everything has awakened<span>{Math.floor(hours)}h</span></>}</p><div className="bar"><i style={{ transform: `scaleX(${t})` }} /></div></div>;
+}
 function Home({ state, sum, invasion, now, go }: { state: State; sum: Summary; invasion: number; now: number; go: (r: Route) => void }) {
   const d = sum.today, t = state.timer, target = d.targets.lecture + d.targets.practice, left = target * (1 - d.completion), open = state.todos.filter((x) => !x.deleted && !todoDone(x, d.day)), risk = atRisk(sum);
-  return <><header className="top"><div><h1>{biomeFor(state.seed, d.day).name}</h1><p>{STAGES[stageOf(d.completion)]}{sum.health < 0.995 && `, ${Math.round(sum.health * 100)}% health`}</p></div><div className="acts"><button className="glass" aria-label={`To-do, ${open.length} open`} onClick={() => go('todo')}><Icon n="todo" />{open.length > 0 && <b>{open.length}</b>}</button><button className="glass" aria-label="Settings" onClick={() => go('settings')}><Icon n="settings" /></button></div></header>
+  return <><header className="top"><div><h1>{landName(d.hours)}</h1><p>{fmtDur(d.hours * 3600)} grown{sum.health < 0.995 && `, ${Math.round(sum.health * 100)}% health`}</p></div><div className="acts"><button className="glass" aria-label={`To-do, ${open.length} open`} onClick={() => go('todo')}><Icon n="todo" />{open.length > 0 && <b>{open.length}</b>}</button><button className="glass" aria-label="Settings" onClick={() => go('settings')}><Icon n="settings" /></button></div></header>
     <section className="home">
-      {invasion > 0 ? <p className="alert"><b>The Hollow is in your forest.</b> {fmtDur(left)} of focus drives it out.{risk > 0.005 && ` Leaving it costs up to ${Math.max(1, Math.round(risk * 100))}% health at midnight.`}</p>
+      {invasion > 0 ? <p className="alert"><b>{invasion < 0.4 ? 'The Hollow is here.' : invasion < 0.75 ? 'They are closing in.' : 'They are tearing it up.'}</b> Focus {fmtDur(left)} more to drive them out. {toMidnight(now)} until midnight{risk > 0.005 ? `, then up to ${Math.max(1, Math.round(risk * 100))}% is destroyed.` : '.'}</p>
         : d.success ? <p className="alert good"><b>Protected.</b> Both targets are done for today.</p>
-        : sum.missedRun > 0 ? <p className="alert"><b>{sum.missedRun === 1 ? 'Yesterday was missed.' : `${sum.missedRun} days missed in a row.`}</b> Finish today and the forest starts to heal.</p> : null}
+        : sum.missedRun > 0 ? <p className="alert"><b>{sum.missedRun === 1 ? 'Yesterday was missed.' : `${sum.missedRun} days missed in a row.`}</b> Finish today and the land starts to heal.</p> : <Next hours={d.hours} />}
       <div className="sumline"><p className="hero">{fmtDur(target * d.completion)}<small> of {fmtDur(target)}</small></p><p className="streak"><Icon n="flame" s={20} />{sum.streak ? `${sum.streak} day streak` : sum.longest ? 'Streak ended' : 'No streak yet'}</p></div>
       <Stem lecture={d.lecture} practice={d.practice} tl={d.targets.lecture} tp={d.targets.practice} />
       <div className="two">{(['lecture', 'practice'] as const).map((c) => <p key={c}><b className={`k ${c}`}>{NAME[c]}</b><span>{fmtDur(d[c])} <small>of {fmtDur(d.targets[c])}</small></span></p>)}</div>
@@ -128,31 +152,33 @@ function Home({ state, sum, invasion, now, go }: { state: State; sum: Summary; i
     </section></>;
 }
 
-const HOURS: [number, string][] = [[6, 'Dawn'], [11, 'Day'], [17, 'Sunset'], [19, 'Dusk'], [22, 'Night']];
-function Forest({ state, sum, invasion, preview, setPreview, scene }: { state: State; sum: Summary; invasion: number; preview: Preview | null; setPreview: (p: Preview | null) => void; scene: React.RefObject<ForestScene | null> }) {
-  const d = sum.today, st = stageOf(d.completion), dots = [1, 2, 3, 4, 5] as const, q = preview;
-  const [hint, setHint] = useState(true); useEffect(() => { const h = setTimeout(() => setHint(false), 4500); return () => clearTimeout(h); }, []);
-  const begin = () => { const n = new Date(); setPreview({ grow: d.completion, health: sum.health, invasion: 0, hour: n.getHours() + n.getMinutes() / 60 }); };
-  return <><header className="top"><div><h1>{q ? 'Preview' : biomeFor(state.seed, d.day).name}</h1><p>{q ? 'A look ahead. Your real forest is unchanged.' : `${condition(sum.health)}, ${Math.round(sum.health * 100)}% health`}</p></div>{q && <button className="glass" aria-label="Close preview" onClick={() => setPreview(null)}><Icon n="close" /></button>}</header>
-    {!q && hint && <p className="hint">{invasion ? 'Tap the invaders to scare them off for a moment' : 'Drag to look around'}</p>}
+const HOURS: [number, string][] = [[6.3, 'Dawn'], [10, 'Day'], [17.6, 'Sunset'], [19.2, 'Dusk'], [22, 'Night']];
+const toH = (v: number) => (v >= 100 ? 1000 : Math.round(1000 * (v / 100) ** 2 * 10) / 10), toV = (h: number) => Math.sqrt(Math.min(1000, h) / 1000) * 100; // finer steps at the start
+function Forest({ sum, invasion, preview, setPreview, scene, recentre, now }: { state: State; sum: Summary; invasion: number; preview: Preview | null; setPreview: (p: Preview | null) => void; scene: React.RefObject<World | null>; recentre: () => void; now: number }) {
+  const d = sum.today, q = preview, [list, setList] = useState(false), [hint, setHint] = useState(true); useEffect(() => { const h = setTimeout(() => setHint(false), 4500); return () => clearTimeout(h); }, []);
+  const begin = () => { const n = new Date(); setPreview({ hours: Math.max(d.hours, 0), health: sum.health, menace: 0, hour: n.getHours() + n.getMinutes() / 60 }); }, h = q ? q.hours : d.hours;
+  return <><header className="top"><div><h1>{q ? 'Preview' : landName(d.hours)}</h1><p>{q ? 'A look ahead. Your real land is unchanged.' : `${fmtDur(d.hours * 3600)} grown, ${Math.round(sum.health * 100)}% health`}</p></div>{q && <button className="glass" aria-label="Close preview" onClick={() => setPreview(null)}><Icon n="close" /></button>}</header>
+    <div className="zoom"><button className="glass" aria-label="Zoom in" onClick={() => scene.current?.zoom(0.75)}><Icon n="plus" /></button><button className="glass" aria-label="Zoom out" onClick={() => scene.current?.zoom(1.33)}><Icon n="minus" /></button><button className="glass" aria-label="Back to the middle" onClick={recentre}><Icon n="centre" /></button></div>
+    {!q && hint && <p className="hint">{invasion ? 'Tap the invaders to scare them off' : 'Drag to move, pinch to zoom, tap to look'}</p>}
     {q ? <section className="panel">
-      <label className="field">Growth<output>{STAGES[stageOf(q.grow)]}</output><input type="range" min={0} max={100} value={Math.round(q.grow * 100)} onChange={(e) => setPreview({ ...q, grow: +e.target.value / 100 })} /></label>
+      <label className="field">{landName(h)}<output>{Math.round(h)} hours</output><input type="range" min={0} max={100} step={0.5} value={toV(h)} onChange={(e) => setPreview({ ...q, hours: toH(+e.target.value) })} /></label>
       <label className="field">Health<output>{condition(q.health)}</output><input type="range" min={0} max={100} value={Math.round(q.health * 100)} onChange={(e) => setPreview({ ...q, health: +e.target.value / 100 })} /></label>
-      <div className="lengths" role="radiogroup" aria-label="Time of day">{HOURS.map(([h, l]) => <button key={h} role="radio" aria-checked={q.hour === h} onClick={() => setPreview({ ...q, hour: h })}>{l}</button>)}</div>
-      <div className="pair"><button className="ghost" onClick={() => { if (q.invasion) { scene.current?.victory(); setPreview({ ...q, invasion: 0, grow: 1 }); } else setPreview({ ...q, invasion: 1 }); }}>{q.invasion ? 'Drive them out' : 'Evening invasion'}</button><button className="ghost" onClick={() => { if (q.health < 0.5) { setPreview({ ...q, health: 1, invasion: 0 }); scene.current?.burst(80, 1); } else setPreview({ ...q, health: 0, invasion: 0 }); }}>{q.health < 0.5 ? 'Recover' : 'Three missed days'}</button></div>
+      <div className="lengths" role="radiogroup" aria-label="Time of day">{HOURS.map(([x, l]) => <button key={x} role="radio" aria-checked={q.hour === x} onClick={() => setPreview({ ...q, hour: x })}>{l}</button>)}</div>
+      <div className="pair"><button className="ghost" onClick={() => { if (q.menace >= 0.9) { scene.current?.victory(); setPreview({ ...q, menace: 0 }); } else setPreview({ ...q, menace: q.menace ? 1 : 0.15 }); }}>{!q.menace ? 'Invasion' : q.menace < 0.9 ? 'Near midnight' : 'Drive them out'}</button><button className="ghost" onClick={() => setPreview({ ...q, health: q.health < 0.5 ? 1 : 0, menace: 0 })}>{q.health < 0.5 ? 'Recover' : 'Destroy it'}</button></div>
     </section> : <section className="panel slim">
-      <ol className="stages" aria-label={`Growth stage ${st} of 5`}>{dots.map((i) => <li key={i} className={i <= st ? 'on' : ''} aria-hidden="true" />)}</ol>
-      <div className="sumline"><p className="stage">{STAGES[st]}<small>{d.success ? 'Nothing left to grow today' : st === 5 ? '' : `${fmtDur((([0, 0.12, 0.4, 0.7, 1][st]) - d.completion) * (d.targets.lecture + d.targets.practice))} to ${STAGES[st + 1].toLowerCase()}`}</small></p><button className="ghost sm" onClick={begin}>Preview</button></div>
-    </section>}</>;
+      {invasion > 0 && <p className="alert"><b>{toMidnight(now)} until midnight.</b> Finish today to save your land.</p>}
+      <Next hours={d.hours} /><div className="pair"><button className="ghost" onClick={() => setList(true)}><Icon n="path" />Journey</button><button className="ghost" onClick={begin}><Icon n="eye" />Preview</button></div>
+    </section>}
+    {list && <Dialog title="Journey" onClose={() => setList(false)}><p className="soft">{reached(d.hours).length} of {STEPS.length} awakened after {fmtDur(d.hours * 3600)} of focus. Small things also grow in between.</p><ol className="steps" ref={(el) => { const n = el?.querySelector('.near'); if (el && n && !el.dataset.set) { el.dataset.set = '1'; el.scrollTop = (n as HTMLElement).offsetTop - el.offsetTop - 130; } }}>{STEPS.map((s, i) => { const got = d.hours >= s.h, near = !got && i < reached(d.hours).length + 3; return <li key={s.id} className={got ? 'got' : near ? 'near' : 'far'}><em>{fmtDur(s.h * 3600)}</em>{got ? <button onClick={() => { setList(false); scene.current?.camera({ x: s.at[0], z: s.at[1], dist: 11 }); }}><b>{s.name}</b><span>{s.line}</span></button> : <div><b>{near ? s.name : 'Something new'}</b>{near && nextStep(d.hours) === s && <span>in {fmtDur((s.h - d.hours) * 3600)}</span>}</div>}<Icon n={got ? 'check' : 'lock'} s={18} /></li>; })}</ol><button className="cta wide" onClick={() => setList(false)}>Close</button></Dialog>}</>;
 }
 function VisitView({ v, close }: { v: Visit; close: () => void }) { return <header className="top"><div><h1>{v.title}</h1><p>{v.sub}</p></div><button className="glass" aria-label="Back" onClick={close}><Icon n="close" /></button></header>; }
 
 function Welcome({ state }: { state: State }) {
   const [step, setStep] = useState(0), done = () => update((s) => ({ ...s, welcomed: true }));
   return <div className="welcome" role="dialog" aria-modal="true" aria-label="Welcome"><div key={step}>
-    {step === 0 && <><h1>Focus Forest</h1><p>This clearing is yours. Every minute you focus grows it. Lectures raise the trees. Practice brings flowers, water and wildlife.</p><p>Miss a day and something else moves in.</p><button className="cta wide" onClick={() => setStep(1)}>Set my daily targets</button></>}
+    {step === 0 && <><h1>Focus Forest</h1><p>This land is yours, and it is bare. Every hour you focus brings something back: grass first, then herbs, stones, flowers, water and trees.</p><p>Leave a day unfinished and something comes to tear it up.</p><button className="cta wide" onClick={() => setStep(1)}>Set my daily targets</button></>}
     {step === 1 && <><h1>Your day</h1><p>Start with these, or make them your own. You can change them any time.</p><TargetEditor state={state} /><button className="cta wide" onClick={() => { if (N.canAsk() && !N.notifyAllowed()) setStep(2); else done(); }}>Use these targets</button></>}
-    {step === 2 && <><h1>An evening warning</h1><p>If your day is unfinished at 6 PM, the forest can send you a notification. You can change the time in Settings.</p><button className="cta wide" onClick={async () => { await N.askNotify(); done(); }}>Allow notifications</button><button className="ghost wide" onClick={done}>Not now</button></>}
+    {step === 2 && <><h1>An evening warning</h1><p>If your day is unfinished at 6 PM, the app can send you a notification. You can change the time in Settings.</p><button className="cta wide" onClick={async () => { await N.askNotify(); done(); }}>Allow notifications</button><button className="ghost wide" onClick={done}>Not now</button></>}
   </div></div>;
 }
 

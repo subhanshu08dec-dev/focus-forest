@@ -95,10 +95,10 @@ async function run() {
   if (!r || s.settingsUpdated > r.updated || s.firstDay < r.first_day) await api('settings?on_conflict=user_id', { body: { targets: s.targets, prefs: s.prefs, first_day: s.firstDay, seed: s.seed, updated: s.settingsUpdated }, prefer: 'resolution=merge-duplicates,return=minimal' });
   // 5. the forest friends may see
   const q = summaryOf(s, dayKey(Date.now())), t = q.today;
-  await api('forests?on_conflict=user_id', { body: { seed: s.seed, day: t.day, lecture: t.lectureP, practice: t.practiceP, completion: Math.min(1, t.completion), health: q.health, elders: Math.min(q.successes, 14), streak: q.streak, longest: q.longest, updated_at: new Date().toISOString() }, prefer: 'resolution=merge-duplicates,return=minimal' });
+  await api('forests?on_conflict=user_id', { body: { seed: s.seed, day: t.day, lecture: t.lectureP, practice: t.practiceP, completion: Math.min(1, t.completion), health: q.health, hours: t.hours, streak: q.streak, longest: q.longest, updated_at: new Date().toISOString() }, prefer: 'resolution=merge-duplicates,return=minimal' });
 }
 
-export interface Friend { friendship: string; username: string; state: 'accepted' | 'incoming' | 'outgoing'; visible: boolean; shares_progress: boolean; seed: number | null; day: string | null; lecture: number | null; practice: number | null; completion: number | null; health: number | null; elders: number | null; streak: number | null; longest: number | null; updated_at: string | null }
+export interface Friend { friendship: string; username: string; state: 'accepted' | 'incoming' | 'outgoing'; visible: boolean; shares_progress: boolean; seed: number | null; day: string | null; lecture: number | null; practice: number | null; completion: number | null; health: number | null; hours: number | null; streak: number | null; longest: number | null; updated_at: string | null }
 export const friends = (): Promise<Friend[]> => api('rpc/friends_list', { body: {} });
 export const addFriend = (handle: string): Promise<'sent' | 'accepted' | 'already' | 'pending' | 'self' | 'not_found' | 'too_many'> => api('rpc/send_friend_request', { body: { handle } });
 export const acceptFriend = (id: string) => api('rpc/accept_friend_request', { body: { request: id } });

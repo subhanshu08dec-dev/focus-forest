@@ -9,7 +9,7 @@ export interface Timer { id: string; cat: Category; segs: [number, number][]; si
 
 export const DEFAULT_TARGETS: Targets = { lecture: 5 * 3600, practice: 3 * 3600 };
 export const DAMAGE = [0.2, 0.3, 0.5];      // share of the health the forest had when the missed run began
-export const RECOVERY = [0.25, 0.35, 0.4];  // three good days in a row bring back a destroyed forest
+export const RECOVERY = [0.1, 0.12, 0.15, 0.18, 0.2]; // about a week of good days brings back a destroyed land
 export const MIN_SESSION = 10;              // seconds; shorter runs are treated as a mis-tap
 
 /* ---------------- timer ---------------- */
@@ -54,7 +54,7 @@ export interface DayState {
   lectureP: number; practiceP: number; completion: number; success: boolean;
   status: 'success' | 'missed' | 'today' | 'grace';
   missedRun: number;  // consecutive missed days up to and including this one
-  streak: number; health: number; damage: number; recovered: number;
+  hours: number /* focus recorded up to the end of this day */; streak: number; health: number; damage: number; recovered: number;
 }
 export function completionOf(d: DayTotals, t: Targets) {
   const sum = t.lecture + t.practice;
@@ -84,23 +84,24 @@ export function summarize(sessions: Session[], targets: TargetEntry[], firstDay:
   const t = totals(sessions), days: DayState[] = [];
   for (const k of t.keys()) if (k < firstDay) firstDay = k;
   if (firstDay > today) firstDay = today;
-  let health = 1, base = 1, miss = 0, good = 0, streak = 0, longest = 0, successes = 0, rate = 0, n = 0, seconds = 0;
+  let health = 1, base = 1, miss = 0, good = 0, streak = 0, longest = 0, successes = 0, rate = 0, n = 0, seconds = 0, run = 0;
   for (const d of t.values()) seconds += d.lecture + d.practice;
   for (let day = firstDay; day <= today; day = addDays(day, 1)) {
     const d = t.get(day) ?? { lecture: 0, practice: 0 }, tg = targetsOn(targets, day), c = completionOf(d, tg);
+    run += (d.lecture + d.practice) / 3600;
     let status: DayState['status'], damage = 0, recovered = 0;
     if (c.success) {
-      recovered = Math.min(1 - health, RECOVERY[Math.min(good, 2)]);
+      recovered = Math.min(1 - health, RECOVERY[Math.min(good, RECOVERY.length - 1)]);
       health += recovered; good++; miss = 0; streak++; successes++; longest = Math.max(longest, streak); status = 'success';
     } else if (day === today) {
-      recovered = Math.min(1 - health, RECOVERY[Math.min(good, 2)] * c.completion); status = 'today';
+      recovered = Math.min(1 - health, RECOVERY[Math.min(good, RECOVERY.length - 1)] * c.completion); status = 'today';
     } else if (day === firstDay) { status = 'grace'; } else {
       if (!miss) base = health;
       damage = Math.min(health, DAMAGE[Math.min(miss, 2)] * base * (1 - c.completion));
       health -= damage; if (health < 1e-9) health = 0; miss++; good = 0; streak = 0; status = 'missed';
     }
     if (day !== today || c.success) { rate += c.completion; n++; }
-    days.push({ day, lecture: d.lecture, practice: d.practice, total: d.lecture + d.practice, targets: tg, ...c, status, missedRun: status === 'missed' ? miss : 0, streak, health: status === 'today' ? health + recovered : health, damage, recovered });
+    days.push({ day, lecture: d.lecture, practice: d.practice, total: d.lecture + d.practice, targets: tg, ...c, status, missedRun: status === 'missed' ? miss : 0, hours: run, streak, health: status === 'today' ? health + recovered : health, damage, recovered });
   }
   const last = days[days.length - 1];
   return { days, byDay: new Map(days.map((d) => [d.day, d])), today: last, streak, longest, successes, seconds, missedRun: miss, health: last.health, rate: n ? rate / n : last.completion };
@@ -117,9 +118,9 @@ export type Level = 0 | 1 | 2 | 3 | 4;
 export const levelOf = (d?: Pick<DayState, 'total' | 'completion' | 'success'>): Level => !d || !d.total ? 0 : d.success ? 4 : d.completion >= 0.67 ? 3 : d.completion >= 0.34 ? 2 : 1;
 export const LEVELS = ['No activity', 'Low', 'Moderate', 'High', 'Target completed'];
 
-/** The evening event: only after the chosen time, only while today is unfinished. */
-export function invasionLevel(o: { now: number; at: number; success: boolean; completion: number; firstDay: boolean; joined: number; targetSeconds: number }): number {
+/** How close the invaders are: 0 = none, then rising from the chosen time until midnight, when the damage is counted. Only while today is unfinished. */
+export function invasionLevel(o: { now: number; at: number; end: number; success: boolean; firstDay: boolean; joined: number; targetSeconds: number }): number {
   if (o.now < o.at || o.success) return 0;
   if (o.firstDay && o.at - o.joined < o.targetSeconds * 1000) return 0; // joined too late today to have had a chance
-  return 0.55 + 0.45 * (1 - o.completion);
+  return 0.06 + 0.94 * Math.min(1, (o.now - o.at) / Math.max(60000, o.end - o.at));
 }

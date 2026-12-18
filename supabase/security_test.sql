@@ -15,7 +15,7 @@ set request.uid = '00000000-0000-0000-0000-00000000000a';
 insert into public.sessions (id, run, cat, day, start_ms, end_ms, seconds) values ('r1:2026-01-01', 'r1', 'lecture', '2026-01-01', 1, 2, 60);
 insert into public.sessions (id, run, cat, day, start_ms, end_ms, seconds) values ('r1:2026-01-01', 'r1', 'lecture', '2026-01-01', 1, 2, 60) on conflict do nothing;
 select ok((select count(*) = 1 from public.sessions), 'a session sent twice is stored once');
-insert into public.forests (seed, day, lecture, practice, completion, health, elders, streak, longest) values (7, '2026-01-01', 0.6, 0.2, 0.45, 0.9, 2, 3, 5);
+insert into public.forests (seed, day, lecture, practice, completion, health, hours, streak, longest) values (7, '2026-01-01', 0.6, 0.2, 0.45, 0.9, 132, 3, 5);
 insert into public.todos (id, text, created, updated) values ('t1', 'secret', 1, 1);
 select ok(public.send_friend_request('bilal') = 'sent', 'request sent'); select ok(public.send_friend_request('@BILAL') = 'pending', 'second request does not duplicate');
 select ok(public.send_friend_request('asha') = 'self', 'cannot befriend yourself'); select ok(public.send_friend_request('nobody') = 'not_found', 'unknown name');
@@ -31,7 +31,7 @@ select ok(public.accept_friend_request((select friendship from public.friends_li
 select ok((select state = 'accepted' and health = 0.9::real and completion = 0.45::real and streak = 3 from public.friends_list()), 'accepted friend sees the forest');
 set request.uid = '00000000-0000-0000-0000-00000000000a'; update public.profiles set share_progress = false;
 set request.uid = '00000000-0000-0000-0000-00000000000b';
-select ok((select completion is null and streak is null and lecture = 0.5 and practice = 0.5 from public.friends_list()), 'hidden progress gives only rough growth');
+select ok((select completion is null and streak is null and lecture = 0.5 and practice = 0.5 and hours = 125 from public.friends_list()), 'hidden progress gives only rough growth');
 set request.uid = '00000000-0000-0000-0000-00000000000a'; update public.profiles set visibility = 'private';
 set request.uid = '00000000-0000-0000-0000-00000000000b';
 select ok((select not visible and health is null and seed is null from public.friends_list()), 'a private profile hides its forest from friends');
